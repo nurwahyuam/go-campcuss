@@ -19,7 +19,7 @@ Error selalu berbentuk `{"error": "pesan"}` dengan status HTTP yang sesuai (400,
 | GET / PATCH | `/me` | Profil sendiri (nama, HP, kendaraan untuk driver) |
 | POST | `/events/ticket` | Tiket sekali pakai (30 detik) untuk membuka stream |
 | GET | `/events?ticket=…` | Stream Server-Sent Events |
-| GET | `/orders/{id}` | Detail pesanan (hanya pihak terkait dan admin) |
+| GET | `/orders/{id}` | Detail pesanan (hanya pihak terkait dan admin). Menyertakan `trail`: `[[lat,lng],...]` jalur yang benar-benar dilalui driver (titik dengan jarak minimal 5 m, maks 3000). Disimpan di memori server, hilang saat restart, dan dibuang 24 jam setelah pesanan dibuat. Tidak ada di `GET /orders` (daftar) |
 
 ## Customer dan driver
 

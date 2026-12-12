@@ -87,7 +87,9 @@ func (a *Server) handleAdminLive(w http.ResponseWriter, r *http.Request) {
 	orders := []domain.OrderView{}
 	for _, o := range a.s.DB.Orders {
 		if isActive(o.Status) {
-			orders = append(orders, a.viewOrderLocked(o, domain.RoleAdmin))
+			v := a.viewOrderLocked(o, domain.RoleAdmin)
+			v.Trail = a.trails.get(o.ID)
+			orders = append(orders, v)
 		}
 	}
 	writeJSON(w, 200, map[string]any{"drivers": drivers, "orders": orders})
