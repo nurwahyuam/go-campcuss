@@ -34,7 +34,7 @@ export default function Wallet() {
   if (!data) return <PageLoader />
   const isDriver = user.role === 'driver'
   return (
-    <div className="pb-6">
+    <div className="mx-auto max-w-3xl pb-6">
       <PageHead title="Saldo" />
       <div className="px-4">
         <div className="relative overflow-hidden rounded-[28px] bg-brand p-6 text-white shadow-pop">

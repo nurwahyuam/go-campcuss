@@ -6,6 +6,7 @@ import { api } from '../../services/api'
 import { useAuth, useConfig, useEvent, useToast } from '../../context/AppContext'
 import { getPosition, getRoute } from '../../services/geo'
 import { idr, km as fmtKm, SERVICE_ICON } from '../../utils/format'
+import { addPoint } from '../../utils/trail'
 
 const NEXT = {
   accepted: { to: 'arrived', label: 'Saya sudah tiba di titik jemput', icon: 'pin' },
@@ -45,6 +46,7 @@ export default function DriverHome() {
   const [jobs, setJobs] = useState([])
   const [order, setOrder] = useState(null)
   const [route, setRoute] = useState(null)
+  const [trail, setTrail] = useState([])
   const [busy, setBusy] = useState(false)
   const [confirm, setConfirm] = useState(null) // 'complete' | 'cancel'
   const [focus, setFocus] = useState(null)
@@ -58,7 +60,7 @@ export default function DriverHome() {
   // ---- active order
   useEffect(() => {
     if (!user.active_order) { setOrder(null); return }
-    api(`/orders/${user.active_order}`).then(setOrder).catch(() => setOrder(null))
+    api(`/orders/${user.active_order}`).then((o) => { setOrder(o); setTrail(o.trail || []) }).catch(() => setOrder(null))
   }, [user.active_order])
   useEvent('order', (o) => {
     if (o.driver_id !== user.id && order?.id !== o.id) return
@@ -150,6 +152,14 @@ export default function DriverHome() {
     return () => ctl.abort()
   }, [active, pos])
 
+  // path actually driven for this order (the server keeps its own copy for the customer and admin)
+  const activeId = active?.id
+  useEffect(() => {
+    if (!activeId) { setTrail([]); return }
+    if (pos) setTrail((t) => addPoint(t, pos.lat, pos.lng))
+  }, [activeId, pos])
+  const trails = useMemo(() => (trail.length > 1 ? [{ id: 'me', coords: trail }] : undefined), [trail])
+
   const markers = useMemo(() => {
     const m = []
     if (active) {
@@ -168,10 +178,10 @@ export default function DriverHome() {
   const c = active?.customer
   return (
     <div className="relative h-full">
-      <MapView center={pos || center} zoom={16} markers={markers} route={route?.coords} fit={fit} padding={{ top: 90, bottom: active ? 330 : 300 }} onClick={onMapClick} focus={focus} />
+      <MapView center={pos || center} zoom={16} markers={markers} route={route?.coords} trails={trails} fit={fit} padding={{ top: 90, bottom: active ? 330 : 300 }} onClick={onMapClick} focus={focus} />
 
       {/* top bar */}
-      <div className="absolute inset-x-0 top-0 z-[900] mx-auto flex max-w-xl items-center gap-3 p-3">
+      <div className="absolute inset-x-0 top-0 z-[900] mx-auto flex max-w-xl items-center gap-3 p-3 lg:mx-0 lg:max-w-[452px] lg:p-4">
         <div className="flex flex-1 items-center gap-3 rounded-3xl bg-white p-2 pr-4 shadow-lift ring-1 ring-line">
           <Avatar name={user.name} size={40} tone="ink" />
           <div className="min-w-0 flex-1"><p className="truncate text-sm font-bold">{user.name}</p><p className="truncate text-xs text-mute">{user.vehicle?.model} · {user.vehicle?.plate}</p></div>

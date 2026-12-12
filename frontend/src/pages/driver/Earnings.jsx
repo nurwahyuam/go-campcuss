@@ -13,7 +13,7 @@ export default function Earnings() {
   if (!s) return <PageLoader />
   const max = Math.max(1, ...s.week.map((d) => d.earning))
   return (
-    <div className="pb-8">
+    <div className="mx-auto max-w-3xl pb-8">
       <PageHead title="Pendapatan" sub="Bersih setelah biaya layanan." />
       <div className="space-y-4 px-4">
         <div className="rounded-[28px] bg-ink p-6 text-white">

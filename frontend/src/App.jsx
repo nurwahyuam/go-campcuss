@@ -52,7 +52,7 @@ export default function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
 
-        <Route path="/app" element={<Guard role="customer"><MobileShell tabs={customerTabs} /></Guard>}>
+        <Route path="/app" element={<Guard role="customer"><MobileShell tabs={customerTabs} roleLabel="Customer" /></Guard>}>
           <Route index element={<Book />} />
           <Route path="order/:id" element={<Track />} />
           <Route path="orders" element={<History base="/app" />} />
@@ -60,7 +60,7 @@ export default function App() {
           <Route path="profile" element={<Profile />} />
         </Route>
 
-        <Route path="/driver" element={<Guard role="driver"><MobileShell tabs={driverTabs} /></Guard>}>
+        <Route path="/driver" element={<Guard role="driver"><MobileShell tabs={driverTabs} roleLabel="Driver" /></Guard>}>
           <Route index element={<DriverHome />} />
           <Route path="earnings" element={<Earnings />} />
           <Route path="orders" element={<History base="/driver" />} />

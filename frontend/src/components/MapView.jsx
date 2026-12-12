@@ -21,14 +21,17 @@ function iconFor(m) {
 /**
  * Imperative Leaflet wrapper.
  * markers: [{id, lat, lng, kind: pickup|drop|me|driver, vehicle, busy, small, label}]
- * route: [[lat,lng],...]   fit: array of {lat,lng} to frame   padding: {top,bottom} px of UI overlays
+ * route: [[lat,lng],...] planned route (blue)
+ * trails: [{id, coords:[[lat,lng],...]}] path a driver actually drove (amber, with a start dot)
+ * fit: array of {lat,lng} to frame   padding: {top,bottom} px of UI overlays; on desktop `bottom` means the left panel
  */
-export default function MapView({ center, zoom = 16, markers = [], route, fit, padding = {}, onClick, onMove, className = '', controls = false, focus }) {
+export default function MapView({ center, zoom = 16, markers = [], route, fit, padding = {}, onClick, onMove, className = '', controls = false, focus, trails }) {
   const el = useRef(null)
   const map = useRef(null)
   const layer = useRef(null)
   const markerRefs = useRef(new Map())
   const routeRef = useRef(null)
+  const trailRef = useRef(null)
   const clickRef = useRef(onClick)
   const moveRef = useRef(onMove)
   clickRef.current = onClick
@@ -79,12 +82,35 @@ export default function MapView({ center, zoom = 16, markers = [], route, fit, p
     }
   }, [route])
 
+  // trails: where the driver has actually been
+  const trailSig = trails ? trails.map((t) => `${t.id}:${t.coords.length}`).join('|') : ''
+  useEffect(() => {
+    if (trailRef.current) { trailRef.current.remove(); trailRef.current = null }
+    if (!trails || !map.current) return
+    const g = L.layerGroup()
+    trails.forEach((t) => {
+      if (!t.coords || t.coords.length < 2) return
+      L.polyline(t.coords, { color: '#fff', weight: 9, opacity: 0.9, lineCap: 'round', lineJoin: 'round' }).addTo(g)
+      L.polyline(t.coords, { color: '#FFB020', weight: 5, opacity: 1, lineCap: 'round', lineJoin: 'round' }).addTo(g)
+      L.circleMarker(t.coords[0], { radius: 6, color: '#fff', weight: 3, fillColor: '#FFB020', fillOpacity: 1 }).addTo(g)
+    })
+    g.addTo(map.current)
+    trailRef.current = g
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trailSig])
+
   const fitKey = fit ? fit.map((p) => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join('|') : ''
   const padKey = `${padding.top || 0}/${padding.bottom || 0}`
   useEffect(() => {
     const m = map.current
     if (!m || !fit || fit.length === 0) return
-    const opts = { paddingTopLeft: [40, (padding.top || 0) + 40], paddingBottomRight: [40, (padding.bottom || 0) + 40], maxZoom: 17, animate: true }
+    // desktop (lg+): the info panel floats on the left, so reserve width there instead of height at the bottom
+    const desk = typeof window !== 'undefined' && window.matchMedia?.('(min-width: 1024px)').matches && padding.bottom
+    const opts = {
+      paddingTopLeft: [desk ? 470 : 40, (padding.top || 0) + 40],
+      paddingBottomRight: [40, desk ? 60 : (padding.bottom || 0) + 40],
+      maxZoom: 17, animate: true,
+    }
     if (fit.length === 1) m.setView([fit[0].lat, fit[0].lng], Math.max(m.getZoom(), 16), { animate: true })
     else m.fitBounds(L.latLngBounds(fit.map((p) => [p.lat, p.lng])), opts)
     // eslint-disable-next-line react-hooks/exhaustive-deps
