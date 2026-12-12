@@ -156,7 +156,9 @@ func (a *Server) handleGetOrder(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "Pesanan tidak ditemukan")
 		return
 	}
-	writeJSON(w, 200, a.viewOrderLocked(o, u.Role))
+	v := a.viewOrderLocked(o, u.Role)
+	v.Trail = a.trails.get(o.ID)
+	writeJSON(w, 200, v)
 }
 
 func (a *Server) handleCancel(w http.ResponseWriter, r *http.Request) {
@@ -288,6 +290,7 @@ func (a *Server) handleDriverLocation(w http.ResponseWriter, r *http.Request) {
 	u := a.s.DB.Users[uid(r)]
 	u.Lat, u.Lng, u.Heading, u.LocUpdated = q.Lat, q.Lng, q.Heading, time.Now()
 	if o := a.s.DB.Orders[u.ActiveOrder]; o != nil && o.DriverID == u.ID && isActive(o.Status) {
+		a.trails.add(o.ID, q.Lat, q.Lng)
 		a.hub.ToUsers(realtime.Event{Type: "driver_loc", Data: map[string]any{
 			"order_id": o.ID, "lat": q.Lat, "lng": q.Lng, "heading": q.Heading}}, o.CustomerID)
 	}

@@ -302,3 +302,61 @@ func TestFareValidation(t *testing.T) {
 		t.Fatalf("unknown service: got %d want 400", c)
 	}
 }
+
+func TestDriverTrailIsRecordedAndServed(t *testing.T) {
+	e := newEnv(t)
+	cust := e.login("budi@campcuss.id", "Demo#12345")
+	drv := e.login("dewi@campcuss.id", "Demo#12345")
+	adm := e.login("admin@test.id", "Admin#12345")
+	e.call("POST", "/driver/status", drv, map[string]any{"online": true, "lat": -7.4470, "lng": 112.7189}, nil)
+
+	var o struct{ ID string }
+	if c := e.call("POST", "/orders", cust, orderBody("cash"), &o); c != 201 {
+		t.Fatalf("create: %d", c)
+	}
+	// location updates before the order is accepted must not create a trail
+	e.call("POST", "/driver/location", drv, map[string]any{"lat": -7.4471, "lng": 112.7190}, nil)
+	e.call("POST", "/orders/"+o.ID+"/accept", drv, nil, nil)
+
+	pts := [][2]float64{{-7.4472, 112.7191}, {-7.4472, 112.71911} /* ~1 m jitter: skipped */, {-7.4480, 112.7200}, {-7.4490, 112.7210}}
+	for _, p := range pts {
+		if c := e.call("POST", "/driver/location", drv, map[string]any{"lat": p[0], "lng": p[1]}, nil); c != 204 {
+			t.Fatalf("location: %d", c)
+		}
+	}
+
+	var got struct{ Trail [][2]float64 }
+	if c := e.call("GET", "/orders/"+o.ID, cust, nil, &got); c != 200 {
+		t.Fatalf("get order: %d", c)
+	}
+	if len(got.Trail) != 3 {
+		t.Fatalf("expected 3 trail points (jitter dropped), got %v", got.Trail)
+	}
+	if got.Trail[0] != pts[0] || got.Trail[2] != pts[3] {
+		t.Fatalf("trail order/values wrong: %v", got.Trail)
+	}
+
+	var live struct {
+		Orders []struct {
+			ID    string
+			Trail [][2]float64
+		}
+	}
+	e.call("GET", "/admin/live", adm, nil, &live)
+	if len(live.Orders) != 1 || len(live.Orders[0].Trail) != 3 {
+		t.Fatalf("admin live should carry the trail: %+v", live)
+	}
+
+	// list endpoints stay light: no trail
+	var list []map[string]any
+	e.call("GET", "/orders", cust, nil, &list)
+	if len(list) == 0 || list[0]["trail"] != nil {
+		t.Fatalf("order list must not include trails: %+v", list)
+	}
+
+	// another customer cannot read it
+	other := e.login("rahmat@campcuss.id", "Demo#12345")
+	if c := e.call("GET", "/orders/"+o.ID, other, nil, nil); c != 404 {
+		t.Fatalf("foreign order: %d", c)
+	}
+}

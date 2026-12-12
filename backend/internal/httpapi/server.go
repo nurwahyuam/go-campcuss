@@ -21,6 +21,7 @@ type Server struct {
 	authLim *auth.Limiter
 	loc     *time.Location
 	cfg     config.Config
+	trails  *trailStore
 }
 
 // New creates a Server. Call Seed once before serving and RunHousekeeping in a goroutine.
@@ -32,6 +33,7 @@ func New(st *store.Store, cfg config.Config) *Server {
 		authLim: auth.NewLimiter(20, time.Minute),
 		loc:     cfg.Location(),
 		cfg:     cfg,
+		trails:  newTrailStore(),
 	}
 }
 

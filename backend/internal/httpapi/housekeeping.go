@@ -42,6 +42,11 @@ func (a *Server) housekeepingOnce() {
 			n++
 		}
 	}
+	// keep trails of active orders and of orders finished within the last 24 h
+	a.trails.prune(func(id string) bool {
+		o := a.s.DB.Orders[id]
+		return o != nil && (isActive(o.Status) || time.Since(o.CreatedAt) < 24*time.Hour)
+	})
 	if n > 0 {
 		a.s.MarkDirty()
 		log.Printf("housekeeping changed %d items", n)

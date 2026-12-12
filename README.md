@@ -4,9 +4,9 @@ Aplikasi antar-jemput kampus ala Gojek berbasis web. Backend **Go**, frontend **
 
 ## Fitur
 
-- **Customer**: pilih jemput/tujuan (lokasi kampus, cari alamat, atau geser pin di peta), lihat tarif 4 layanan (Ride, Car, Send, Titip), bayar tunai atau saldo, pantau driver live, batalkan, beri rating, riwayat, saldo.
+- **Customer**: pilih jemput/tujuan (lokasi kampus, cari alamat, atau geser pin di peta), lihat tarif 4 layanan (Ride, Car, Send, Titip), bayar tunai atau saldo, pantau driver live beserta **jalur yang dilalui driver**, batalkan, beri rating, riwayat, saldo.
 - **Driver**: daftar dengan data kendaraan (disetujui admin), online dengan GPS, order masuk realtime, alur status tiba / mulai / selesai, pendapatan harian dan grafik 7 hari, tarik saldo. Ada **mode simulasi** (ketuk peta untuk menggerakkan posisi) untuk uji di laptop tanpa GPS.
-- **Admin**: ringkasan, **peta live** armada dan pesanan, kelola pesanan, setujui/tangguhkan pengguna, setujui top up dan penarikan, sesuaikan saldo, atur tarif, biaya platform, radius, dan lokasi kampus.
+- **Admin**: ringkasan, **peta live** armada, pesanan, dan jalur driver (bisa dimatikan), kelola pesanan, setujui/tangguhkan pengguna, setujui top up dan penarikan, sesuaikan saldo, atur tarif, biaya platform, radius, dan lokasi kampus.
 
 ## Mulai cepat
 
@@ -52,7 +52,7 @@ Lihat [`.env.example`](.env.example). Variabel utama: `PORT`, `DB_HOST`, `DB_POR
 
 ## Layanan gratis yang dipakai
 
-Tile OpenStreetMap (via CARTO Voyager) dengan Leaflet, rute OSRM (cadangan: garis lurus), pencarian alamat Nominatim, realtime dengan Server-Sent Events, dan GPS browser. Tidak ada API key.
+Tile OpenStreetMap resmi (tile.openstreetmap.org) dengan Leaflet, rute OSRM (cadangan: garis lurus), pencarian alamat Nominatim, realtime dengan Server-Sent Events, dan GPS browser. Tidak ada API key.
 
 ## Dokumentasi
 

@@ -138,6 +138,7 @@ type OrderView struct {
 	Customer         *Brief       `json:"customer,omitempty"`
 	Driver           *DriverBrief `json:"driver,omitempty"`
 	PickupDistanceKm float64      `json:"pickup_distance_km,omitempty"` // driver -> pickup (for drivers)
+	Trail            [][2]float64 `json:"trail,omitempty"`              // [lat,lng] points the driver actually drove (single-order and admin-live views only)
 }
 
 type Transaction struct {
