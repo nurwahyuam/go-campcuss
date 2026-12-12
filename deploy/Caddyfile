@@ -1,0 +1,7 @@
+# HTTPS otomatis (Let's Encrypt). Ganti domain, lalu: caddy run --config deploy/Caddyfile
+campcuss.contoh.ac.id {
+	encode gzip
+	reverse_proxy 127.0.0.1:8080 {
+		flush_interval -1   # penting agar realtime (SSE) tidak tertahan
+	}
+}

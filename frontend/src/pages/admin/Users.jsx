@@ -1,0 +1,79 @@
+import { useCallback, useEffect, useState } from 'react'
+import { PageHead } from '../../components/Layouts'
+import { Avatar, Empty, Field, Modal, PageLoader, Spinner } from '../../components/UI'
+import { api } from '../../services/api'
+import { useEvent, useToast } from '../../context/AppContext'
+import { idr } from '../../utils/format'
+
+const TABS = [['', 'Semua'], ['driver', 'Driver'], ['customer', 'Customer']]
+const ST = { active: ['Aktif', 'bg-mint-100 text-mint-700'], pending: ['Menunggu', 'bg-sun-100 text-sun-600'], suspended: ['Ditangguhkan', 'bg-coral-100 text-coral-700'] }
+
+export default function Users() {
+  const toast = useToast()
+  const [tab, setTab] = useState('')
+  const [q, setQ] = useState('')
+  const [list, setList] = useState(null)
+  const [adj, setAdj] = useState(null)
+  const [amt, setAmt] = useState('')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const load = useCallback(() => api(`/admin/users?role=${tab}&q=${encodeURIComponent(q)}`).then(setList).catch(() => setList([])), [tab, q])
+  useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t) }, [load])
+  useEvent('admin_refresh', load)
+
+  const setStatus = async (u, status) => {
+    try { await api(`/admin/users/${u.id}`, { method: 'PATCH', body: { status } }); toast({ title: status === 'active' ? 'Akun diaktifkan' : 'Akun ditangguhkan', kind: 'success' }); load() }
+    catch (e) { toast({ title: e.message, kind: 'error' }) }
+  }
+  const adjust = async (e) => {
+    e.preventDefault(); setBusy(true)
+    try { await api(`/admin/users/${adj.id}/adjust`, { method: 'POST', body: { amount: Number(amt), note } }); toast({ title: 'Saldo disesuaikan', kind: 'success' }); setAdj(null); setAmt(''); setNote(''); load() }
+    catch (x) { toast({ title: x.message, kind: 'error' }) } finally { setBusy(false) }
+  }
+  return (
+    <div className="mx-auto max-w-6xl pb-10">
+      <PageHead title="Pengguna" sub="Setujui driver baru dan kelola akun." />
+      <div className="mb-4 flex flex-wrap items-center gap-3 px-5">
+        <div className="flex gap-2" role="tablist">{TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={'rounded-full px-4 py-2 text-sm font-bold transition ' + (tab === k ? 'bg-ink text-white' : 'bg-white text-mute ring-1 ring-line')}>{l}</button>)}</div>
+        <input className="field max-w-xs !rounded-full !py-2" placeholder="Cari nama, email, HP" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Cari pengguna" />
+      </div>
+      {!list ? <PageLoader /> : list.length === 0 ? <Empty icon="users" title="Tidak ada pengguna" text="Coba ubah filter atau kata kunci." /> : (
+        <ul className="grid gap-3 px-5 md:grid-cols-2">
+          {list.map((u) => (
+            <li key={u.id} className="card !p-4">
+              <div className="flex items-center gap-3">
+                <Avatar name={u.name} tone={u.role === 'driver' ? 'sun' : u.role === 'admin' ? 'ink' : 'brand'} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-bold">{u.name}</p>
+                  <p className="truncate text-xs text-mute">{u.email} · {u.phone}</p>
+                </div>
+                <span className={'chip ' + ST[u.status][1]}>{ST[u.status][0]}</span>
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-mute">
+                <span className="font-semibold capitalize text-ink">{u.role}</span>
+                {u.vehicle && <span>{u.vehicle.model} · {u.vehicle.plate}</span>}
+                {u.role === 'driver' && <span>★ {u.rating ? u.rating.toFixed(1) : '—'}</span>}
+                <span className="ml-auto font-bold text-ink">{idr(u.balance)}</span>
+              </div>
+              {u.role !== 'admin' && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {u.status !== 'active' && <button className="btn-primary btn-sm" onClick={() => setStatus(u, 'active')}>{u.status === 'pending' ? 'Setujui' : 'Aktifkan'}</button>}
+                  {u.status === 'active' && <button className="btn-danger btn-sm" onClick={() => setStatus(u, 'suspended')}>Tangguhkan</button>}
+                  <button className="btn-ghost btn-sm" onClick={() => setAdj(u)}>Sesuaikan saldo</button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <Modal open={!!adj} onClose={() => setAdj(null)} title={adj ? `Saldo ${adj.name}` : ''}>
+        <form onSubmit={adjust} className="space-y-4">
+          <p className="text-sm text-mute">Saldo saat ini {idr(adj?.balance)}. Pakai angka negatif untuk mengurangi.</p>
+          <Field label="Nominal"><input className="field" required inputMode="numeric" pattern="-?[0-9]+" value={amt} onChange={(e) => setAmt(e.target.value.replace(/[^\d-]/g, ''))} placeholder="50000 atau -20000" /></Field>
+          <Field label="Alasan"><input className="field" maxLength={120} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Misal: koreksi top up" /></Field>
+          <button className="btn-primary w-full" disabled={busy || !amt}>{busy ? <Spinner /> : 'Simpan penyesuaian'}</button>
+        </form>
+      </Modal>
+    </div>
+  )
+}

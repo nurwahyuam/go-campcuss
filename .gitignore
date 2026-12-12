@@ -1,0 +1,15 @@
+# dependencies & build output
+node_modules/
+frontend/dist/
+backend/bin/
+
+# runtime data and secrets
+backend/data/
+data/
+.env
+*.tmp
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

@@ -1,0 +1,451 @@
+package httpapi
+
+import (
+	"net/http"
+	"strings"
+	"time"
+
+	"gocampcuss/internal/domain"
+	"gocampcuss/internal/geo"
+	"gocampcuss/internal/realtime"
+	"gocampcuss/internal/store"
+)
+
+type fareReq struct {
+	Service     string       `json:"service"`
+	Pickup      domain.Place `json:"pickup"`
+	Dropoff     domain.Place `json:"dropoff"`
+	DistanceKm  float64      `json:"distance_km"`
+	DurationMin int          `json:"duration_min"`
+}
+
+func (a *Server) handleFare(w http.ResponseWriter, r *http.Request) {
+	var q fareReq
+	if !decode(w, r, &q) {
+		return
+	}
+	a.s.Mu.RLock()
+	defer a.s.Mu.RUnlock()
+	sc, ok := a.service(q.Service)
+	if !ok || !sc.Enabled {
+		writeErr(w, 400, "Layanan tidak tersedia")
+		return
+	}
+	if !geo.ValidLatLng(q.Pickup.Lat, q.Pickup.Lng) || !geo.ValidLatLng(q.Dropoff.Lat, q.Dropoff.Lng) {
+		writeErr(w, 400, "Lokasi tidak valid")
+		return
+	}
+	straight := geo.Haversine(q.Pickup.Lat, q.Pickup.Lng, q.Dropoff.Lat, q.Dropoff.Lng)
+	if straight > a.settings().MaxDistanceKm {
+		writeErr(w, 400, "Jarak terlalu jauh (maks "+itoa(int64(a.settings().MaxDistanceKm))+" km)")
+		return
+	}
+	km := geo.SaneDistance(q.DistanceKm, straight)
+	n := 0
+	probe := &domain.Order{Service: q.Service, Pickup: q.Pickup}
+	n = len(a.eligibleLocked(probe))
+	writeJSON(w, 200, map[string]any{"fare": geo.CalcFare(sc, km), "distance_km": km, "drivers_nearby": n})
+}
+
+type createOrderReq struct {
+	fareReq
+	Payment string `json:"payment"`
+	Notes   string `json:"notes"`
+}
+
+func (a *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
+	var q createOrderReq
+	if !decode(w, r, &q) {
+		return
+	}
+	q.Notes = strings.TrimSpace(q.Notes)
+	if len(q.Notes) > 300 {
+		writeErr(w, 400, "Catatan maksimal 300 karakter")
+		return
+	}
+	if q.Payment != "cash" && q.Payment != "wallet" {
+		writeErr(w, 400, "Metode pembayaran tidak valid")
+		return
+	}
+	if len(q.Pickup.Address) > 160 || len(q.Dropoff.Address) > 160 {
+		writeErr(w, 400, "Alamat terlalu panjang")
+		return
+	}
+	a.s.Mu.Lock()
+	defer a.s.Mu.Unlock()
+	sc, ok := a.service(q.Service)
+	if !ok || !sc.Enabled {
+		writeErr(w, 400, "Layanan tidak tersedia")
+		return
+	}
+	if !geo.ValidLatLng(q.Pickup.Lat, q.Pickup.Lng) || !geo.ValidLatLng(q.Dropoff.Lat, q.Dropoff.Lng) {
+		writeErr(w, 400, "Lokasi tidak valid")
+		return
+	}
+	cust := a.s.DB.Users[uid(r)]
+	if cust.ActiveOrder != "" {
+		writeErr(w, 409, "Kamu masih punya pesanan yang berjalan")
+		return
+	}
+	straight := geo.Haversine(q.Pickup.Lat, q.Pickup.Lng, q.Dropoff.Lat, q.Dropoff.Lng)
+	if straight < 0.05 {
+		writeErr(w, 400, "Lokasi jemput dan tujuan terlalu dekat")
+		return
+	}
+	if straight > a.settings().MaxDistanceKm {
+		writeErr(w, 400, "Jarak terlalu jauh")
+		return
+	}
+	km := geo.SaneDistance(q.DistanceKm, straight)
+	fare := geo.CalcFare(sc, km)
+	if q.Payment == "wallet" && cust.Balance < fare {
+		writeErr(w, 402, "Saldo tidak cukup. Top up dulu atau pilih bayar tunai.")
+		return
+	}
+	dur := q.DurationMin
+	if dur <= 0 || dur > 240 {
+		dur = int(km/0.4) + 1
+	}
+	fee := fare * int64(a.settings().PlatformFeePct) / 100
+	o := &domain.Order{
+		ID: store.NewID(), Code: store.NewCode(), CustomerID: cust.ID, Service: q.Service,
+		Pickup: q.Pickup, Dropoff: q.Dropoff, DistanceKm: km, DurationMin: dur,
+		Fare: fare, Fee: fee, DriverEarning: fare - fee, Payment: q.Payment, Notes: q.Notes,
+		Status: domain.StSearching, CreatedAt: time.Now(),
+	}
+	if q.Payment == "wallet" {
+		a.creditLocked(cust, -fare, "order_payment", o.ID, "Pembayaran pesanan "+o.Code)
+	}
+	cust.ActiveOrder = o.ID
+	a.s.DB.Orders[o.ID] = o
+	a.s.MarkDirty()
+	a.broadcastNewOrderLocked(o)
+	a.hub.ToRole(realtime.Event{Type: "admin_refresh", Data: "orders"}, domain.RoleAdmin)
+	writeJSON(w, 201, a.viewOrderLocked(o, domain.RoleCustomer))
+}
+
+func (a *Server) handleListOrders(w http.ResponseWriter, r *http.Request) {
+	id := uid(r)
+	a.s.Mu.RLock()
+	defer a.s.Mu.RUnlock()
+	u := a.s.DB.Users[id]
+	var list []*domain.Order
+	for _, o := range a.s.DB.Orders {
+		if (u.Role == domain.RoleCustomer && o.CustomerID == id) || (u.Role == domain.RoleDriver && o.DriverID == id) {
+			list = append(list, o)
+		}
+	}
+	sortOrdersDesc(list)
+	if len(list) > 100 {
+		list = list[:100]
+	}
+	out := make([]domain.OrderView, 0, len(list))
+	for _, o := range list {
+		out = append(out, a.viewOrderLocked(o, u.Role))
+	}
+	writeJSON(w, 200, out)
+}
+
+func (a *Server) handleGetOrder(w http.ResponseWriter, r *http.Request) {
+	id := uid(r)
+	a.s.Mu.RLock()
+	defer a.s.Mu.RUnlock()
+	u := a.s.DB.Users[id]
+	o := a.s.DB.Orders[r.PathValue("id")]
+	if o == nil || !(u.Role == domain.RoleAdmin || o.CustomerID == id || o.DriverID == id) {
+		writeErr(w, 404, "Pesanan tidak ditemukan")
+		return
+	}
+	writeJSON(w, 200, a.viewOrderLocked(o, u.Role))
+}
+
+func (a *Server) handleCancel(w http.ResponseWriter, r *http.Request) {
+	id := uid(r)
+	var q struct{ Reason string }
+	_ = decodeOptional(r, &q)
+	a.s.Mu.Lock()
+	defer a.s.Mu.Unlock()
+	u := a.s.DB.Users[id]
+	o := a.s.DB.Orders[r.PathValue("id")]
+	if o == nil || !(o.CustomerID == id || o.DriverID == id) {
+		writeErr(w, 404, "Pesanan tidak ditemukan")
+		return
+	}
+	if !isActive(o.Status) {
+		writeErr(w, 409, "Pesanan sudah selesai atau dibatalkan")
+		return
+	}
+	if o.Status == domain.StOngoing {
+		writeErr(w, 409, "Perjalanan sedang berlangsung. Hubungi admin jika ada masalah.")
+		return
+	}
+	reason := strings.TrimSpace(q.Reason)
+	if len(reason) > 160 {
+		reason = reason[:160]
+	}
+	if u.Role == domain.RoleCustomer {
+		if reason == "" {
+			reason = "Dibatalkan oleh pelanggan"
+		}
+		a.cancelLocked(o, "customer", reason)
+		if o.DriverID != "" {
+			a.notifyLocked(o.DriverID, "Pesanan dibatalkan", "Pelanggan membatalkan pesanan "+o.Code, "error")
+		}
+	} else {
+		if reason == "" {
+			reason = "Dibatalkan oleh driver"
+		}
+		a.cancelLocked(o, "driver", reason)
+		a.notifyLocked(o.CustomerID, "Driver membatalkan", "Pesanan "+o.Code+" dibatalkan oleh driver. Silakan pesan ulang.", "error")
+	}
+	a.hub.ToRole(realtime.Event{Type: "admin_refresh", Data: "orders"}, domain.RoleAdmin)
+	writeJSON(w, 200, a.viewOrderLocked(o, u.Role))
+}
+
+func (a *Server) handleRate(w http.ResponseWriter, r *http.Request) {
+	id := uid(r)
+	var q struct {
+		Rating int    `json:"rating"`
+		Review string `json:"review"`
+	}
+	if !decode(w, r, &q) {
+		return
+	}
+	if q.Rating < 1 || q.Rating > 5 || len(q.Review) > 300 {
+		writeErr(w, 400, "Rating 1–5, ulasan maks 300 karakter")
+		return
+	}
+	a.s.Mu.Lock()
+	defer a.s.Mu.Unlock()
+	o := a.s.DB.Orders[r.PathValue("id")]
+	if o == nil || o.CustomerID != id {
+		writeErr(w, 404, "Pesanan tidak ditemukan")
+		return
+	}
+	if o.Status != domain.StCompleted || o.Rating != 0 {
+		writeErr(w, 409, "Pesanan tidak bisa dinilai")
+		return
+	}
+	o.Rating, o.Review = q.Rating, strings.TrimSpace(q.Review)
+	if d := a.s.DB.Users[o.DriverID]; d != nil {
+		d.RatingSum += q.Rating
+		d.RatingCount++
+	}
+	a.s.MarkDirty()
+	a.pushOrderLocked(o)
+	writeJSON(w, 200, a.viewOrderLocked(o, domain.RoleCustomer))
+}
+
+// ---------- driver ----------
+
+func (a *Server) handleDriverStatus(w http.ResponseWriter, r *http.Request) {
+	var q struct {
+		Online bool    `json:"online"`
+		Lat    float64 `json:"lat"`
+		Lng    float64 `json:"lng"`
+	}
+	if !decode(w, r, &q) {
+		return
+	}
+	a.s.Mu.Lock()
+	defer a.s.Mu.Unlock()
+	u := a.s.DB.Users[uid(r)]
+	if u.Status != "active" {
+		writeErr(w, 403, "Akun driver belum disetujui admin")
+		return
+	}
+	if q.Online {
+		if !geo.ValidLatLng(q.Lat, q.Lng) {
+			writeErr(w, 400, "Lokasi GPS diperlukan untuk online")
+			return
+		}
+		u.Lat, u.Lng, u.LocUpdated = q.Lat, q.Lng, time.Now()
+	} else if u.ActiveOrder != "" {
+		writeErr(w, 409, "Selesaikan pesanan aktif sebelum offline")
+		return
+	}
+	u.Online = q.Online
+	a.s.MarkDirty()
+	a.hub.ToRole(realtime.Event{Type: "admin_refresh", Data: "live"}, domain.RoleAdmin)
+	writeJSON(w, 200, u.Public())
+}
+
+func (a *Server) handleDriverLocation(w http.ResponseWriter, r *http.Request) {
+	var q struct {
+		Lat     float64 `json:"lat"`
+		Lng     float64 `json:"lng"`
+		Heading float64 `json:"heading"`
+	}
+	if !decode(w, r, &q) {
+		return
+	}
+	if !geo.ValidLatLng(q.Lat, q.Lng) {
+		writeErr(w, 400, "Lokasi tidak valid")
+		return
+	}
+	a.s.Mu.Lock()
+	defer a.s.Mu.Unlock()
+	u := a.s.DB.Users[uid(r)]
+	u.Lat, u.Lng, u.Heading, u.LocUpdated = q.Lat, q.Lng, q.Heading, time.Now()
+	if o := a.s.DB.Orders[u.ActiveOrder]; o != nil && o.DriverID == u.ID && isActive(o.Status) {
+		a.hub.ToUsers(realtime.Event{Type: "driver_loc", Data: map[string]any{
+			"order_id": o.ID, "lat": q.Lat, "lng": q.Lng, "heading": q.Heading}}, o.CustomerID)
+	}
+	a.hub.ToRole(realtime.Event{Type: "driver_loc_admin", Data: map[string]any{"id": u.ID, "lat": q.Lat, "lng": q.Lng, "heading": q.Heading}}, domain.RoleAdmin)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *Server) handleAvailable(w http.ResponseWriter, r *http.Request) {
+	a.s.Mu.RLock()
+	defer a.s.Mu.RUnlock()
+	u := a.s.DB.Users[uid(r)]
+	out := []domain.OrderView{}
+	if !u.Online || u.ActiveOrder != "" || u.Status != "active" || u.Vehicle == nil {
+		writeJSON(w, 200, out)
+		return
+	}
+	rad := a.settings().SearchRadiusKm
+	var list []*domain.Order
+	for _, o := range a.s.DB.Orders {
+		if o.Status != domain.StSearching {
+			continue
+		}
+		sc, ok := a.service(o.Service)
+		if !ok || sc.Vehicle != u.Vehicle.Type {
+			continue
+		}
+		if geo.Haversine(u.Lat, u.Lng, o.Pickup.Lat, o.Pickup.Lng) <= rad {
+			list = append(list, o)
+		}
+	}
+	sortOrdersDesc(list)
+	for _, o := range list {
+		v := a.viewOrderLocked(o, domain.RoleDriver)
+		v.PickupDistanceKm = geo.RoundTo(geo.Haversine(u.Lat, u.Lng, o.Pickup.Lat, o.Pickup.Lng), 2)
+		out = append(out, v)
+	}
+	writeJSON(w, 200, out)
+}
+
+func (a *Server) handleAccept(w http.ResponseWriter, r *http.Request) {
+	id := uid(r)
+	a.s.Mu.Lock()
+	defer a.s.Mu.Unlock()
+	d := a.s.DB.Users[id]
+	o := a.s.DB.Orders[r.PathValue("id")]
+	if d.Status != "active" || !d.Online || d.Vehicle == nil {
+		writeErr(w, 403, "Kamu harus online untuk menerima order")
+		return
+	}
+	if d.ActiveOrder != "" {
+		writeErr(w, 409, "Kamu masih punya pesanan aktif")
+		return
+	}
+	if o == nil || o.Status != domain.StSearching {
+		writeErr(w, 409, "Pesanan sudah diambil driver lain atau dibatalkan")
+		return
+	}
+	sc, ok := a.service(o.Service)
+	if !ok || sc.Vehicle != d.Vehicle.Type {
+		writeErr(w, 403, "Jenis kendaraan tidak sesuai")
+		return
+	}
+	// a cash order's platform fee is deducted from the driver wallet: need enough balance
+	if o.Payment == "cash" && d.Balance < o.Fee {
+		writeErr(w, 402, "Saldo driver kurang untuk biaya layanan order tunai (Rp"+fmtIDR(o.Fee)+"). Minta top up ke admin.")
+		return
+	}
+	now := time.Now()
+	o.DriverID, o.Status, o.AcceptedAt = d.ID, domain.StAccepted, &now
+	d.ActiveOrder = o.ID
+	a.s.MarkDirty()
+	a.pushOrderLocked(o)
+	a.notifyLocked(o.CustomerID, "Driver ditemukan! 🎉", d.Name+" sedang menuju lokasi jemput.", "success")
+	a.hub.ToRole(realtime.Event{Type: "order_gone", Data: map[string]string{"id": o.ID}}, domain.RoleDriver)
+	a.hub.ToRole(realtime.Event{Type: "admin_refresh", Data: "orders"}, domain.RoleAdmin)
+	writeJSON(w, 200, a.viewOrderLocked(o, domain.RoleDriver))
+}
+
+func (a *Server) handleAdvance(w http.ResponseWriter, r *http.Request) {
+	id := uid(r)
+	var q struct{ Status string }
+	if !decode(w, r, &q) {
+		return
+	}
+	a.s.Mu.Lock()
+	defer a.s.Mu.Unlock()
+	d := a.s.DB.Users[id]
+	o := a.s.DB.Orders[r.PathValue("id")]
+	if o == nil || o.DriverID != id {
+		writeErr(w, 404, "Pesanan tidak ditemukan")
+		return
+	}
+	now := time.Now()
+	switch {
+	case q.Status == domain.StArrived && o.Status == domain.StAccepted:
+		o.Status, o.ArrivedAt = domain.StArrived, &now
+		a.notifyLocked(o.CustomerID, "Driver sudah tiba", "Driver menunggu di titik jemput.", "info")
+	case q.Status == domain.StOngoing && o.Status == domain.StArrived:
+		o.Status, o.StartedAt = domain.StOngoing, &now
+		a.notifyLocked(o.CustomerID, "Perjalanan dimulai", "Selamat jalan, hati-hati!", "info")
+	case q.Status == domain.StCompleted && o.Status == domain.StOngoing:
+		o.Status, o.CompletedAt = domain.StCompleted, &now
+		// settlement
+		switch o.Payment {
+		case "wallet": // customer already paid up-front: driver gets fare - fee
+			a.creditLocked(d, o.DriverEarning, "order_earning", o.ID, "Pendapatan pesanan "+o.Code)
+		case "cash": // driver collected the cash: platform fee is deducted from driver wallet
+			a.creditLocked(d, -o.Fee, "order_fee", o.ID, "Biaya layanan pesanan tunai "+o.Code)
+		}
+		if c := a.s.DB.Users[o.CustomerID]; c != nil && c.ActiveOrder == o.ID {
+			c.ActiveOrder = ""
+		}
+		d.ActiveOrder = ""
+		a.notifyLocked(o.CustomerID, "Pesanan selesai", "Terima kasih sudah menggunakan Go Campcuss!", "success")
+	default:
+		writeErr(w, 409, "Perubahan status tidak valid")
+		return
+	}
+	a.s.MarkDirty()
+	a.pushOrderLocked(o)
+	a.hub.ToRole(realtime.Event{Type: "admin_refresh", Data: "orders"}, domain.RoleAdmin)
+	writeJSON(w, 200, a.viewOrderLocked(o, domain.RoleDriver))
+}
+
+func (a *Server) handleDriverStats(w http.ResponseWriter, r *http.Request) {
+	id := uid(r)
+	a.s.Mu.RLock()
+	defer a.s.Mu.RUnlock()
+	now := time.Now().In(a.loc)
+	y, m, dd := now.Date()
+	startToday := time.Date(y, m, dd, 0, 0, 0, 0, a.loc)
+	var todayN, totalN int
+	var today, total int64
+	daily := map[string]int64{}
+	for _, o := range a.s.DB.Orders {
+		if o.DriverID != id || o.Status != domain.StCompleted || o.CompletedAt == nil {
+			continue
+		}
+		totalN++
+		total += o.DriverEarning
+		if !o.CompletedAt.Before(startToday) {
+			todayN++
+			today += o.DriverEarning
+		}
+		daily[o.CompletedAt.In(a.loc).Format("2006-01-02")] += o.DriverEarning
+	}
+	week := make([]map[string]any, 0, 7)
+	for i := 6; i >= 0; i-- {
+		d := startToday.AddDate(0, 0, -i)
+		week = append(week, map[string]any{"date": d.Format("2006-01-02"), "label": d.Format("Mon"), "earning": daily[d.Format("2006-01-02")]})
+	}
+	u := a.s.DB.Users[id]
+	rt := 0.0
+	if u.RatingCount > 0 {
+		rt = float64(u.RatingSum) / float64(u.RatingCount)
+	}
+	writeJSON(w, 200, map[string]any{
+		"today_trips": todayN, "today_earning": today, "total_trips": totalN, "total_earning": total,
+		"rating": rt, "rating_count": u.RatingCount, "week": week,
+	})
+}

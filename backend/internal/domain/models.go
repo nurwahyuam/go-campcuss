@@ -1,0 +1,214 @@
+// Package domain defines the core entities shared across the application.
+package domain
+
+import "time"
+
+type Role string
+
+const (
+	RoleCustomer Role = "customer"
+	RoleDriver   Role = "driver"
+	RoleAdmin    Role = "admin"
+)
+
+// Order statuses
+const (
+	StSearching = "searching"
+	StAccepted  = "accepted"
+	StArrived   = "arrived"
+	StOngoing   = "ongoing"
+	StCompleted = "completed"
+	StCancelled = "cancelled"
+)
+
+type Vehicle struct {
+	Type  string `json:"type"` // motor | car
+	Plate string `json:"plate"`
+	Model string `json:"model"`
+	Color string `json:"color"`
+}
+
+type User struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Email       string    `json:"email"`
+	Phone       string    `json:"phone"`
+	Role        Role      `json:"role"`
+	Status      string    `json:"status"` // active | pending | suspended
+	PassHash    string    `json:"pass_hash,omitempty"`
+	Balance     int64     `json:"balance"`
+	Vehicle     *Vehicle  `json:"vehicle,omitempty"`
+	Online      bool      `json:"online"`
+	Lat         float64   `json:"lat"`
+	Lng         float64   `json:"lng"`
+	Heading     float64   `json:"heading"`
+	LocUpdated  time.Time `json:"loc_updated"`
+	ActiveOrder string    `json:"active_order,omitempty"`
+	RatingSum   int       `json:"rating_sum"`
+	RatingCount int       `json:"rating_count"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// PublicUser is what the API returns (never includes the password hash).
+type PublicUser struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Email       string    `json:"email"`
+	Phone       string    `json:"phone"`
+	Role        Role      `json:"role"`
+	Status      string    `json:"status"`
+	Balance     int64     `json:"balance"`
+	Vehicle     *Vehicle  `json:"vehicle,omitempty"`
+	Online      bool      `json:"online"`
+	Lat         float64   `json:"lat,omitempty"`
+	Lng         float64   `json:"lng,omitempty"`
+	ActiveOrder string    `json:"active_order,omitempty"`
+	Rating      float64   `json:"rating"`
+	RatingCount int       `json:"rating_count"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+func (u *User) Public() PublicUser {
+	r := 0.0
+	if u.RatingCount > 0 {
+		r = float64(u.RatingSum) / float64(u.RatingCount)
+	}
+	return PublicUser{
+		ID: u.ID, Name: u.Name, Email: u.Email, Phone: u.Phone, Role: u.Role,
+		Status: u.Status, Balance: u.Balance, Vehicle: u.Vehicle, Online: u.Online,
+		Lat: u.Lat, Lng: u.Lng, ActiveOrder: u.ActiveOrder,
+		Rating: r, RatingCount: u.RatingCount, CreatedAt: u.CreatedAt,
+	}
+}
+
+type Place struct {
+	Lat     float64 `json:"lat"`
+	Lng     float64 `json:"lng"`
+	Address string  `json:"address"`
+}
+
+type Order struct {
+	ID            string     `json:"id"`
+	Code          string     `json:"code"`
+	CustomerID    string     `json:"customer_id"`
+	DriverID      string     `json:"driver_id,omitempty"`
+	Service       string     `json:"service"`
+	Pickup        Place      `json:"pickup"`
+	Dropoff       Place      `json:"dropoff"`
+	DistanceKm    float64    `json:"distance_km"`
+	DurationMin   int        `json:"duration_min"`
+	Fare          int64      `json:"fare"`
+	Fee           int64      `json:"fee"`
+	DriverEarning int64      `json:"driver_earning"`
+	Payment       string     `json:"payment"` // cash | wallet
+	Notes         string     `json:"notes,omitempty"`
+	Status        string     `json:"status"`
+	Rating        int        `json:"rating,omitempty"`
+	Review        string     `json:"review,omitempty"`
+	CancelReason  string     `json:"cancel_reason,omitempty"`
+	CancelledBy   string     `json:"cancelled_by,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
+	AcceptedAt    *time.Time `json:"accepted_at,omitempty"`
+	ArrivedAt     *time.Time `json:"arrived_at,omitempty"`
+	StartedAt     *time.Time `json:"started_at,omitempty"`
+	CompletedAt   *time.Time `json:"completed_at,omitempty"`
+	CancelledAt   *time.Time `json:"cancelled_at,omitempty"`
+}
+
+type Brief struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Phone string `json:"phone,omitempty"`
+}
+
+type DriverBrief struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Phone       string   `json:"phone,omitempty"`
+	Vehicle     *Vehicle `json:"vehicle,omitempty"`
+	Rating      float64  `json:"rating"`
+	RatingCount int      `json:"rating_count"`
+	Lat         float64  `json:"lat"`
+	Lng         float64  `json:"lng"`
+	Heading     float64  `json:"heading"`
+}
+
+type OrderView struct {
+	*Order
+	Customer         *Brief       `json:"customer,omitempty"`
+	Driver           *DriverBrief `json:"driver,omitempty"`
+	PickupDistanceKm float64      `json:"pickup_distance_km,omitempty"` // driver -> pickup (for drivers)
+}
+
+type Transaction struct {
+	ID        string    `json:"id"`
+	UserID    string    `json:"user_id"`
+	Type      string    `json:"type"` // topup | withdraw | order_payment | order_earning | order_fee | refund | adjust
+	Amount    int64     `json:"amount"`
+	Balance   int64     `json:"balance"`
+	OrderID   string    `json:"order_id,omitempty"`
+	Note      string    `json:"note,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type WalletRequest struct {
+	ID          string     `json:"id"`
+	UserID      string     `json:"user_id"`
+	Type        string     `json:"type"` // topup | withdraw
+	Amount      int64      `json:"amount"`
+	Note        string     `json:"note,omitempty"`
+	Status      string     `json:"status"` // pending | approved | rejected
+	ResolveNote string     `json:"resolve_note,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	ResolvedAt  *time.Time `json:"resolved_at,omitempty"`
+}
+
+type WalletRequestView struct {
+	*WalletRequest
+	UserName  string `json:"user_name"`
+	UserRole  Role   `json:"user_role"`
+	UserPhone string `json:"user_phone"`
+}
+
+type Location struct {
+	ID       string  `json:"id"`
+	Name     string  `json:"name"`
+	Category string  `json:"category"`
+	Lat      float64 `json:"lat"`
+	Lng      float64 `json:"lng"`
+}
+
+type ServiceCfg struct {
+	Key     string `json:"key"`
+	Name    string `json:"name"`
+	Desc    string `json:"desc"`
+	Vehicle string `json:"vehicle"` // motor | car
+	Base    int64  `json:"base"`
+	PerKm   int64  `json:"per_km"`
+	Min     int64  `json:"min"`
+	Enabled bool   `json:"enabled"`
+}
+
+type Settings struct {
+	CampusName        string       `json:"campus_name"`
+	CenterLat         float64      `json:"center_lat"`
+	CenterLng         float64      `json:"center_lng"`
+	PlatformFeePct    int          `json:"platform_fee_pct"`
+	SearchRadiusKm    float64      `json:"search_radius_km"`
+	SearchTimeoutSec  int          `json:"search_timeout_sec"`
+	MaxDistanceKm     float64      `json:"max_distance_km"`
+	MinTopup          int64        `json:"min_topup"`
+	MinWithdraw       int64        `json:"min_withdraw"`
+	TopupInstructions string       `json:"topup_instructions"`
+	Services          []ServiceCfg `json:"services"`
+}
+
+type DB struct {
+	JWTSecret string                    `json:"jwt_secret"`
+	Users     map[string]*User          `json:"users"`
+	Orders    map[string]*Order         `json:"orders"`
+	Txs       []*Transaction            `json:"txs"`
+	Requests  map[string]*WalletRequest `json:"requests"`
+	Locations []*Location               `json:"locations"`
+	Settings  Settings                  `json:"settings"`
+}
