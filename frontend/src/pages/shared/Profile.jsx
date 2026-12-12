@@ -23,7 +23,7 @@ export default function Profile() {
     } catch (x) { toast({ title: 'Gagal menyimpan', body: x.message, kind: 'error' }) } finally { setBusy(false) }
   }
   return (
-    <div className="pb-8">
+    <div className="mx-auto max-w-3xl pb-8">
       <PageHead title="Akun" />
       <div className="px-4">
         <div className="mb-5 flex items-center gap-4 rounded-3xl bg-white p-5 ring-1 ring-line">

@@ -17,12 +17,37 @@ function TabLink({ to, icon, label, end }) {
   )
 }
 
-/** Mobile-first shell with bottom tabs, used for customers and drivers. */
-export function MobileShell({ tabs }) {
+/** Desktop sidebar shared by every role (hidden below the lg breakpoint, where bottom tabs take over). */
+function SideNav({ links, roleLabel }) {
+  const { user, logout } = useAuth()
+  const nav = useNavigate()
   return (
-    <div className="mx-auto flex h-[100dvh] w-full max-w-xl flex-col bg-paper shadow-[0_0_80px_-30px_rgba(21,26,61,.35)]">
-      <main className="relative min-h-0 flex-1 overflow-y-auto"><Outlet /></main>
-      <nav className="safe-b z-[1000] flex border-t border-line bg-white" aria-label="Navigasi utama">
+    <aside className="hidden w-64 shrink-0 flex-col bg-ink p-5 text-white lg:flex">
+      <Logo dark className="mb-8 mt-1" />
+      <nav className="flex flex-1 flex-col gap-1" aria-label="Menu utama">
+        {links.map((l) => (
+          <NavLink key={l.to} to={l.to} end={l.end} className={({ isActive }) =>
+            'flex items-center gap-3 rounded-2xl px-4 py-3 text-[15px] font-semibold transition ' + (isActive ? 'bg-brand text-white shadow-pop' : 'text-white/70 hover:bg-white/10 hover:text-white')}>
+            <Icon name={l.icon} size={19} />{l.label}
+          </NavLink>
+        ))}
+      </nav>
+      <div className="mt-4 flex items-center gap-3 rounded-2xl bg-white/10 p-3">
+        <Avatar name={user.name} size={38} tone="sun" />
+        <div className="min-w-0 flex-1"><p className="truncate text-sm font-bold">{user.name}</p><p className="truncate text-xs text-white/60">{roleLabel}</p></div>
+        <button onClick={() => { logout(); nav('/') }} className="grid h-9 w-9 place-items-center rounded-xl text-white/70 hover:bg-white/10 hover:text-white" aria-label="Keluar"><Icon name="logout" size={18} /></button>
+      </div>
+    </aside>
+  )
+}
+
+/** Customer and driver shell: sidebar on desktop, bottom tabs on phones and tablets. Content uses the full width. */
+export function MobileShell({ tabs, roleLabel = 'Pengguna' }) {
+  return (
+    <div className="flex h-[100dvh] w-full flex-col bg-paper lg:flex-row">
+      <SideNav links={tabs} roleLabel={roleLabel} />
+      <main className="relative min-h-0 min-w-0 flex-1 overflow-y-auto"><Outlet /></main>
+      <nav className="safe-b z-[1000] flex border-t border-line bg-white lg:hidden" aria-label="Navigasi utama">
         {tabs.map((t) => <TabLink key={t.to} {...t} />)}
       </nav>
     </div>
@@ -40,7 +65,7 @@ export function ConnDot() {
 }
 
 export function AdminShell() {
-  const { user, logout } = useAuth()
+  const { logout } = useAuth()
   const nav = useNavigate()
   const links = [
     { to: '/admin', icon: 'chart', label: 'Ringkasan', end: true },
@@ -52,22 +77,7 @@ export function AdminShell() {
   ]
   return (
     <div className="flex h-[100dvh] flex-col lg:flex-row">
-      <aside className="hidden w-64 shrink-0 flex-col bg-ink p-5 text-white lg:flex">
-        <Logo dark className="mb-8 mt-1" />
-        <nav className="flex flex-1 flex-col gap-1" aria-label="Menu admin">
-          {links.map((l) => (
-            <NavLink key={l.to} to={l.to} end={l.end} className={({ isActive }) =>
-              'flex items-center gap-3 rounded-2xl px-4 py-3 text-[15px] font-semibold transition ' + (isActive ? 'bg-brand text-white shadow-pop' : 'text-white/70 hover:bg-white/10 hover:text-white')}>
-              <Icon name={l.icon} size={19} />{l.label}
-            </NavLink>
-          ))}
-        </nav>
-        <div className="mt-4 flex items-center gap-3 rounded-2xl bg-white/10 p-3">
-          <Avatar name={user.name} size={38} tone="sun" />
-          <div className="min-w-0 flex-1"><p className="truncate text-sm font-bold">{user.name}</p><p className="truncate text-xs text-white/60">Administrator</p></div>
-          <button onClick={() => { logout(); nav('/') }} className="grid h-9 w-9 place-items-center rounded-xl text-white/70 hover:bg-white/10 hover:text-white" aria-label="Keluar"><Icon name="logout" size={18} /></button>
-        </div>
-      </aside>
+      <SideNav links={links} roleLabel="Administrator" />
       <header className="flex items-center justify-between bg-ink px-4 py-3 text-white lg:hidden">
         <Logo dark />
         <button onClick={() => { logout(); nav('/') }} className="grid h-9 w-9 place-items-center rounded-xl bg-white/10" aria-label="Keluar"><Icon name="logout" size={18} /></button>

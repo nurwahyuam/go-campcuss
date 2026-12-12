@@ -43,7 +43,7 @@ export default function History({ base }) {
 
   if (!list) return <PageLoader />
   return (
-    <div className="pb-6">
+    <div className="mx-auto max-w-3xl pb-6">
       <PageHead title="Riwayat" sub={user.role === 'driver' ? 'Perjalanan yang pernah kamu ambil.' : 'Semua pesananmu.'} />
       {list.length === 0 ? (
         <Empty icon="list" title="Belum ada pesanan" text={user.role === 'driver' ? 'Order yang kamu selesaikan akan muncul di sini.' : 'Pesan perjalanan pertamamu dan riwayatnya muncul di sini.'}

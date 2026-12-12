@@ -216,7 +216,7 @@ export default function Book() {
       {!picking && (
         <>
           {/* route card */}
-          <div className="absolute inset-x-0 top-0 z-[900] mx-auto max-w-xl p-3">
+          <div className="absolute inset-x-0 top-0 z-[900] mx-auto max-w-xl p-3 lg:mx-0 lg:max-w-[452px] lg:p-4">
             <div className="rounded-3xl bg-white p-2 shadow-lift ring-1 ring-line">
               <button onClick={() => setSearch('pickup')} className="flex w-full items-center gap-3 rounded-2xl p-2.5 text-left hover:bg-paper">
                 <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-50"><span className="h-3.5 w-3.5 rounded-full bg-brand ring-4 ring-brand-200" /></span>

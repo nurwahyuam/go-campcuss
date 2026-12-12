@@ -6,16 +6,24 @@ import { Empty, StatusChip } from '../../components/UI'
 import { api } from '../../services/api'
 import { useConfig, useEvent } from '../../context/AppContext'
 import { idr } from '../../utils/format'
+import { addPoint } from '../../utils/trail'
 
 export default function Live() {
   const cfg = useConfig()
   const [drivers, setDrivers] = useState([])
   const [orders, setOrders] = useState([])
   const [focus, setFocus] = useState(null)
+  const [showTrails, setShowTrails] = useState(true)
   const load = useCallback(() => api('/admin/live').then((d) => { setDrivers(d.drivers); setOrders(d.orders) }).catch(() => {}), [])
   useEffect(() => { load(); const i = setInterval(load, 15000); return () => clearInterval(i) }, [load])
   useEvent('admin_refresh', load)
-  useEvent('driver_loc_admin', (d) => setDrivers((list) => list.map((x) => (x.id === d.id ? { ...x, lat: d.lat, lng: d.lng, heading: d.heading } : x))))
+  useEvent('driver_loc_admin', (d) => {
+    setDrivers((list) => list.map((x) => (x.id === d.id ? { ...x, lat: d.lat, lng: d.lng, heading: d.heading } : x)))
+    setOrders((list) => list.map((o) => (o.driver?.id === d.id && o.status !== 'searching' ? { ...o, trail: addPoint(o.trail || [], d.lat, d.lng) } : o)))
+  })
+  const trails = useMemo(
+    () => (showTrails ? orders.filter((o) => o.trail?.length > 1).map((o) => ({ id: o.id, coords: o.trail })) : undefined),
+    [orders, showTrails])
 
   const markers = useMemo(() => {
     const m = drivers.map((d) => ({ id: 'd' + d.id, kind: 'driver', vehicle: d.vehicle?.type, busy: d.busy, small: true, label: d.name.split(' ')[0], lat: d.lat, lng: d.lng }))
@@ -27,10 +35,13 @@ export default function Live() {
   return (
     <div className="flex h-full flex-col lg:flex-row">
       <div className="relative min-h-[45dvh] flex-1">
-        <MapView center={center} zoom={16} markers={markers} controls focus={focus} />
+        <MapView center={center} zoom={16} markers={markers} trails={trails} controls focus={focus} />
         <div className="absolute left-3 top-3 z-[800] flex items-center gap-3 rounded-2xl bg-white px-4 py-2.5 shadow-lift">
           <ConnDot />
           <span className="text-sm font-semibold">{drivers.length} driver · {orders.length} pesanan</span>
+          <label className="flex cursor-pointer items-center gap-1.5 border-l border-line pl-3 text-sm font-semibold">
+            <input type="checkbox" className="h-4 w-4 accent-[#FFB020]" checked={showTrails} onChange={(e) => setShowTrails(e.target.checked)} />Jalur
+          </label>
         </div>
       </div>
       <aside className="max-h-[45dvh] w-full overflow-y-auto border-t border-line bg-white lg:max-h-none lg:w-96 lg:border-l lg:border-t-0">

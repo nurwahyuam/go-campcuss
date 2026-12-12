@@ -72,11 +72,13 @@ export function Modal({ open, onClose, title, children, wide }) {
   )
 }
 
-/** Bottom sheet that sits over a full-screen map */
+/** Bottom sheet over a full-screen map on phones; a floating left panel on desktop (lg+) */
 export function Sheet({ children, className = '', handle = true }) {
   return (
-    <div className={'absolute inset-x-0 bottom-0 z-[900] mx-auto max-w-xl animate-rise rounded-t-[28px] bg-white shadow-sheet safe-b ' + className}>
-      {handle && <div className="mx-auto mt-2.5 h-1.5 w-10 rounded-full bg-line" />}
+    <div className={'absolute inset-x-0 bottom-0 z-[900] mx-auto max-w-xl animate-rise rounded-t-[28px] bg-white shadow-sheet safe-b ' +
+      // desktop: a floating panel on the left of the full-screen map instead of a bottom sheet
+      'lg:inset-x-auto lg:bottom-4 lg:left-4 lg:mx-0 lg:max-h-[calc(100%-7.5rem)] lg:w-[420px] lg:max-w-none lg:animate-fade lg:overflow-y-auto lg:rounded-[28px] lg:shadow-lift lg:ring-1 lg:ring-line ' + className}>
+      {handle && <div className="mx-auto mt-2.5 h-1.5 w-10 rounded-full bg-line lg:hidden" />}
       {children}
     </div>
   )
