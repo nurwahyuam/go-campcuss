@@ -70,12 +70,16 @@ func (a *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/fare", cust(a.handleFare))
 	mux.HandleFunc("POST /api/orders", cust(a.handleCreateOrder))
 	mux.HandleFunc("POST /api/orders/{id}/rate", cust(a.handleRate))
+	mux.HandleFunc("POST /api/orders/{id}/paid", cust(a.handleMarkPaid))
+	mux.HandleFunc("GET /api/qris", anyRole(a.handleGetQris))
 
 	// both parties
 	mux.HandleFunc("POST /api/orders/{id}/cancel", cd(a.handleCancel))
 
 	// driver
 	mux.HandleFunc("POST /api/driver/status", drv(a.handleDriverStatus))
+	mux.HandleFunc("PUT /api/driver/qris", drv(a.handleDriverPutQris))
+	mux.HandleFunc("DELETE /api/driver/qris", drv(a.handleDriverDelQris))
 	mux.HandleFunc("POST /api/driver/location", drv(a.handleDriverLocation))
 	mux.HandleFunc("GET /api/driver/available", drv(a.handleAvailable))
 	mux.HandleFunc("GET /api/driver/stats", drv(a.handleDriverStats))
@@ -90,6 +94,9 @@ func (a *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/admin/users/{id}/adjust", adm(a.handleAdminAdjust))
 	mux.HandleFunc("GET /api/admin/orders", adm(a.handleAdminOrders))
 	mux.HandleFunc("POST /api/admin/orders/{id}/cancel", adm(a.handleAdminCancel))
+	mux.HandleFunc("POST /api/admin/orders/{id}/confirm-payment", adm(a.handleAdminConfirmPayment))
+	mux.HandleFunc("GET /api/admin/users/{id}/qris", adm(a.handleAdminGetUserQris))
+	mux.HandleFunc("POST /api/admin/users/{id}/qris", adm(a.handleAdminReviewQris))
 	mux.HandleFunc("GET /api/admin/requests", adm(a.handleAdminRequests))
 	mux.HandleFunc("POST /api/admin/requests/{id}/{action}", adm(a.handleAdminResolve))
 	mux.HandleFunc("GET /api/admin/settings", adm(a.handleAdminGetSettings))

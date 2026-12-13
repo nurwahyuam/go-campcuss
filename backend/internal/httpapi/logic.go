@@ -69,7 +69,25 @@ func (a *Server) pushOrderLocked(o *domain.Order) {
 }
 
 func isActive(st string) bool {
-	return st == domain.StSearching || st == domain.StAccepted || st == domain.StArrived || st == domain.StOngoing
+	return st == domain.StSearching || st == domain.StAccepted || st == domain.StArrived || st == domain.StOngoing || st == domain.StPayment
+}
+
+func (a *Server) notifyAdminsLocked(title, body string) {
+	for _, u := range a.s.DB.Users {
+		if u.Role == domain.RoleAdmin {
+			a.notifyLocked(u.ID, title, body, "info")
+		}
+	}
+}
+
+// qrisAvailableLocked reports whether at least one approved driver can take QRIS orders.
+func (a *Server) qrisAvailableLocked() bool {
+	for _, u := range a.s.DB.Users {
+		if u.Role == domain.RoleDriver && u.Status == "active" && u.QrisStatus == "approved" {
+			return true
+		}
+	}
+	return false
 }
 
 // eligible drivers for an order: online, approved, free, right vehicle, fresh location, inside radius
@@ -87,6 +105,9 @@ func (a *Server) eligibleLocked(o *domain.Order) []*domain.User {
 		if u.Vehicle.Type != sc.Vehicle || time.Since(u.LocUpdated) > 10*time.Minute {
 			continue
 		}
+		if o.Payment == "qris" && u.QrisStatus != "approved" {
+			continue // only drivers with an approved QRIS can take a QRIS order
+		}
 		if geo.Haversine(u.Lat, u.Lng, o.Pickup.Lat, o.Pickup.Lng) <= rad {
 			out = append(out, u)
 		}
@@ -102,7 +123,30 @@ func (a *Server) broadcastNewOrderLocked(o *domain.Order) {
 	}
 }
 
-// cancel an order fully (refund wallet payments, free both parties).
+// completeLocked finishes an order and settles the money.
+//   - cash and qris: the money went straight to the driver, so the platform fee is deducted from the driver wallet.
+//   - wallet: legacy orders that were paid from the customer wallet up front; the driver is credited.
+func (a *Server) completeLocked(o *domain.Order, d *domain.User) {
+	now := time.Now()
+	o.Status, o.CompletedAt = domain.StCompleted, &now
+	switch o.Payment {
+	case "wallet":
+		a.creditLocked(d, o.DriverEarning, "order_earning", o.ID, "Pendapatan pesanan "+o.Code)
+	case "cash":
+		a.creditLocked(d, -o.Fee, "order_fee", o.ID, "Biaya layanan pesanan tunai "+o.Code)
+	case "qris":
+		a.creditLocked(d, -o.Fee, "order_fee", o.ID, "Biaya layanan pesanan QRIS "+o.Code)
+	}
+	if c := a.s.DB.Users[o.CustomerID]; c != nil && c.ActiveOrder == o.ID {
+		c.ActiveOrder = ""
+	}
+	if d != nil {
+		d.ActiveOrder = ""
+	}
+	a.notifyLocked(o.CustomerID, "Pesanan selesai", "Terima kasih sudah menggunakan Go Campcuss!", "success")
+}
+
+// cancel an order fully (refund legacy wallet payments, free both parties).
 func (a *Server) cancelLocked(o *domain.Order, by, reason string) {
 	now := time.Now()
 	wasDriver := o.DriverID

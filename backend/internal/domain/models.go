@@ -17,6 +17,7 @@ const (
 	StAccepted  = "accepted"
 	StArrived   = "arrived"
 	StOngoing   = "ongoing"
+	StPayment   = "payment" // QRIS orders only: arrived at the destination, waiting for the customer to pay
 	StCompleted = "completed"
 	StCancelled = "cancelled"
 )
@@ -47,6 +48,9 @@ type User struct {
 	RatingSum   int       `json:"rating_sum"`
 	RatingCount int       `json:"rating_count"`
 	CreatedAt   time.Time `json:"created_at"`
+	// drivers: their own QRIS (data URL). Never part of PublicUser; fetched on demand.
+	QrisImage  string `json:"qris_image,omitempty"`
+	QrisStatus string `json:"qris_status,omitempty"` // "" | pending | approved | rejected
 }
 
 // PublicUser is what the API returns (never includes the password hash).
@@ -66,6 +70,7 @@ type PublicUser struct {
 	Rating      float64   `json:"rating"`
 	RatingCount int       `json:"rating_count"`
 	CreatedAt   time.Time `json:"created_at"`
+	QrisStatus  string    `json:"qris_status,omitempty"`
 }
 
 func (u *User) Public() PublicUser {
@@ -77,7 +82,7 @@ func (u *User) Public() PublicUser {
 		ID: u.ID, Name: u.Name, Email: u.Email, Phone: u.Phone, Role: u.Role,
 		Status: u.Status, Balance: u.Balance, Vehicle: u.Vehicle, Online: u.Online,
 		Lat: u.Lat, Lng: u.Lng, ActiveOrder: u.ActiveOrder,
-		Rating: r, RatingCount: u.RatingCount, CreatedAt: u.CreatedAt,
+		Rating: r, RatingCount: u.RatingCount, CreatedAt: u.CreatedAt, QrisStatus: u.QrisStatus,
 	}
 }
 
@@ -100,7 +105,7 @@ type Order struct {
 	Fare          int64      `json:"fare"`
 	Fee           int64      `json:"fee"`
 	DriverEarning int64      `json:"driver_earning"`
-	Payment       string     `json:"payment"` // cash | wallet
+	Payment       string     `json:"payment"` // cash | qris, both paid straight to the driver (legacy orders may say wallet)
 	Notes         string     `json:"notes,omitempty"`
 	Status        string     `json:"status"`
 	Rating        int        `json:"rating,omitempty"`
@@ -112,6 +117,7 @@ type Order struct {
 	ArrivedAt     *time.Time `json:"arrived_at,omitempty"`
 	StartedAt     *time.Time `json:"started_at,omitempty"`
 	CompletedAt   *time.Time `json:"completed_at,omitempty"`
+	PaidAt        *time.Time `json:"paid_at,omitempty"` // QRIS: when the customer said they paid
 	CancelledAt   *time.Time `json:"cancelled_at,omitempty"`
 }
 

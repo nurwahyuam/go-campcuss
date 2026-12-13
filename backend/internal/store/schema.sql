@@ -24,6 +24,8 @@ CREATE TABLE IF NOT EXISTS users (
   rating_sum    INT          NOT NULL DEFAULT 0,
   rating_count  INT          NOT NULL DEFAULT 0,
   created_at    DATETIME(3)  NOT NULL,
+  qris_image    MEDIUMTEXT   NULL,
+  qris_status   VARCHAR(10)  NULL,
   PRIMARY KEY (id),
   UNIQUE KEY uq_users_email (email),
   KEY idx_users_role_status (role, status)
@@ -58,6 +60,7 @@ CREATE TABLE IF NOT EXISTS orders (
   arrived_at      DATETIME(3)  NULL,
   started_at      DATETIME(3)  NULL,
   completed_at    DATETIME(3)  NULL,
+  paid_at         DATETIME(3)  NULL,
   cancelled_at    DATETIME(3)  NULL,
   PRIMARY KEY (id),
   KEY idx_orders_code (code),

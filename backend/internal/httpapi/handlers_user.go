@@ -32,6 +32,7 @@ func (a *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		"services": svcs, "locations": a.s.DB.Locations,
 		"min_topup": st.MinTopup, "min_withdraw": st.MinWithdraw,
 		"topup_instructions": st.TopupInstructions, "fee_pct": st.PlatformFeePct,
+		"qris_available": a.qrisAvailableLocked(),
 	})
 }
 

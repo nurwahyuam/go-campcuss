@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"gocampcuss/internal/config"
@@ -134,60 +135,237 @@ func TestRegisterDriverNeedsApproval(t *testing.T) {
 	}
 }
 
-// Full lifecycle with wallet payment: money moves only on completion, platform fee is 10%.
-func TestOrderLifecycleWalletPayment(t *testing.T) {
-	e := newEnv(t)
-	cust := e.login("budi@campcuss.id", "Demo#12345")
-	drv := e.login("dewi@campcuss.id", "Demo#12345")
+// a real 1x1 PNG, so the server's content sniffing accepts it
+const tinyPNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
 
-	if c := e.call("POST", "/driver/status", drv, map[string]any{"online": true, "lat": -7.4470, "lng": 112.7189}, nil); c != 200 {
-		t.Fatalf("go online: %d", c)
+// enableQris gives the driver an approved QRIS (upload + admin approval).
+func (e *env) enableQris(t *testing.T, drv, adm, driverID string) {
+	t.Helper()
+	if c := e.call("PUT", "/driver/qris", drv, map[string]string{"image": tinyPNG}, nil); c != 200 {
+		t.Fatalf("upload QRIS: %d", c)
 	}
-	custStart, drvStart := e.balance(cust), e.balance(drv)
+	if c := e.call("POST", "/admin/users/"+driverID+"/qris", adm, map[string]bool{"approve": true}, nil); c != 200 {
+		t.Fatalf("approve QRIS: %d", c)
+	}
+}
 
+// toPayment drives a QRIS order up to the "waiting for payment" state.
+func (e *env) toPayment(t *testing.T, cust, drv string) (id string, fee int64) {
+	t.Helper()
 	var o struct {
-		ID, Status    string
-		Fare          int64
-		DriverEarning int64 `json:"driver_earning"`
+		ID  string
+		Fee int64
 	}
-	if c := e.call("POST", "/orders", cust, orderBody("wallet"), &o); c != 201 || o.Status != "searching" {
-		t.Fatalf("create order: code %d status %q", c, o.Status)
-	}
-	if got := e.balance(cust); got != custStart-o.Fare {
-		t.Fatalf("wallet should be charged up-front: %d -> %d (fare %d)", custStart, got, o.Fare)
-	}
-	if c := e.call("POST", "/orders", cust, orderBody("wallet"), nil); c != 409 {
-		t.Fatalf("second active order: got %d want 409", c)
-	}
-
-	var avail []struct{ ID string }
-	e.call("GET", "/driver/available", drv, nil, &avail)
-	if len(avail) != 1 || avail[0].ID != o.ID {
-		t.Fatalf("driver should see the order, got %+v", avail)
+	if c := e.call("POST", "/orders", cust, orderBody("qris"), &o); c != 201 {
+		t.Fatalf("create qris order: %d", c)
 	}
 	if c := e.call("POST", "/orders/"+o.ID+"/accept", drv, nil, nil); c != 200 {
 		t.Fatalf("accept: %d", c)
 	}
-	// invalid transition: cannot jump from accepted to completed
-	if c := e.call("POST", "/orders/"+o.ID+"/status", drv, map[string]string{"status": "completed"}, nil); c != 409 {
-		t.Fatalf("skipping states: got %d want 409", c)
-	}
-	for _, st := range []string{"arrived", "ongoing", "completed"} {
+	for _, st := range []string{"arrived", "ongoing", "payment"} {
 		if c := e.call("POST", "/orders/"+o.ID+"/status", drv, map[string]string{"status": st}, nil); c != 200 {
 			t.Fatalf("advance to %s: %d", st, c)
 		}
 	}
-	if got := e.balance(drv); got != drvStart+o.DriverEarning {
-		t.Fatalf("driver earning: %d -> %d, want +%d", drvStart, got, o.DriverEarning)
+	return o.ID, o.Fee
+}
+
+func (e *env) driverID(t *testing.T, tok string) string {
+	t.Helper()
+	var me struct{ ID string }
+	e.call("GET", "/me", tok, nil, &me)
+	return me.ID
+}
+
+func TestDriverQRISUploadAndApproval(t *testing.T) {
+	e := newEnv(t)
+	cust := e.login("budi@campcuss.id", "Demo#12345")
+	drv := e.login("dewi@campcuss.id", "Demo#12345")
+	adm := e.login("admin@test.id", "Admin#12345")
+	did := e.driverID(t, drv)
+	e.call("POST", "/driver/status", drv, map[string]any{"online": true, "lat": -7.4470, "lng": 112.7189}, nil)
+
+	if c := e.call("POST", "/orders", cust, orderBody("qris"), nil); c != 409 {
+		t.Fatalf("QRIS before any driver has one: got %d want 409", c)
 	}
-	if o.DriverEarning != o.Fare-o.Fare/10 {
-		t.Fatalf("expected 10%% platform fee, fare %d earning %d", o.Fare, o.DriverEarning)
+	for name, img := range map[string]string{
+		"not a data url": "https://evil.example/qris.png",
+		"wrong bytes":    "data:image/png;base64,SGVsbG8gd29ybGQ=",
+		"svg":            "data:image/svg+xml;base64,PHN2Zy8+",
+		"too big":        "data:image/png;base64," + strings.Repeat("A", 450_000),
+	} {
+		if c := e.call("PUT", "/driver/qris", drv, map[string]string{"image": img}, nil); c != 400 {
+			t.Fatalf("%s: got %d want 400", name, c)
+		}
+	}
+	if c := e.call("PUT", "/driver/qris", cust, map[string]string{"image": tinyPNG}, nil); c != 403 {
+		t.Fatalf("customer uploading QRIS: got %d want 403", c)
+	}
+	if c := e.call("PUT", "/driver/qris", drv, map[string]string{"image": tinyPNG}, nil); c != 200 {
+		t.Fatalf("upload: %d", c)
+	}
+	// pending is not enough: no QRIS orders yet, and the status is visible to the driver
+	if c := e.call("POST", "/orders", cust, orderBody("qris"), nil); c != 409 {
+		t.Fatalf("QRIS with only a pending driver QRIS: got %d want 409", c)
+	}
+	var mine struct{ Status string }
+	e.call("GET", "/qris", drv, nil, &mine)
+	if mine.Status != "pending" {
+		t.Fatalf("status = %q", mine.Status)
+	}
+	if c := e.call("GET", "/admin/users/"+did+"/qris", cust, nil, nil); c != 403 {
+		t.Fatalf("customer reading a driver QRIS: %d", c)
+	}
+	if c := e.call("GET", "/admin/users/"+did+"/qris", adm, nil, nil); c != 200 {
+		t.Fatalf("admin reading it: %d", c)
+	}
+	if c := e.call("POST", "/admin/users/"+did+"/qris", drv, map[string]bool{"approve": true}, nil); c != 403 {
+		t.Fatalf("driver approving own QRIS: %d", c)
+	}
+	// reject clears the image and tells the driver to upload again
+	e.call("POST", "/admin/users/"+did+"/qris", adm, map[string]bool{"approve": false}, nil)
+	if c := e.call("GET", "/qris", drv, nil, nil); c != 404 {
+		t.Fatalf("rejected image must be gone: %d", c)
+	}
+	e.enableQris(t, drv, adm, did)
+	var cfg struct {
+		Available bool `json:"qris_available"`
+	}
+	e.call("GET", "/config", "", nil, &cfg)
+	if !cfg.Available {
+		t.Fatal("config should report QRIS as available")
+	}
+	// uploading a new image needs a new approval
+	e.call("PUT", "/driver/qris", drv, map[string]string{"image": tinyPNG}, nil)
+	if c := e.call("POST", "/orders", cust, orderBody("qris"), nil); c != 409 {
+		t.Fatalf("re-uploaded QRIS must wait for approval: got %d", c)
+	}
+}
+
+func TestWalletIsNoLongerAPaymentMethod(t *testing.T) {
+	e := newEnv(t)
+	cust := e.login("budi@campcuss.id", "Demo#12345")
+	if c := e.call("POST", "/orders", cust, orderBody("wallet"), nil); c != 400 {
+		t.Fatalf("wallet payment: got %d want 400", c)
+	}
+}
+
+// QRIS lifecycle: the customer pays the driver's own QRIS at the destination; like cash, the platform fee comes from the driver wallet.
+func TestOrderLifecycleQRIS(t *testing.T) {
+	e := newEnv(t)
+	cust := e.login("budi@campcuss.id", "Demo#12345")
+	drv := e.login("dewi@campcuss.id", "Demo#12345")
+	adm := e.login("admin@test.id", "Admin#12345")
+	did := e.driverID(t, drv)
+	e.enableQris(t, drv, adm, did)
+	e.call("POST", "/driver/status", drv, map[string]any{"online": true, "lat": -7.4470, "lng": 112.7189}, nil)
+	custStart, drvStart := e.balance(cust), e.balance(drv)
+
+	var o struct {
+		ID, Status string
+		Fee        int64
+	}
+	if c := e.call("POST", "/orders", cust, orderBody("qris"), &o); c != 201 || o.Status != "searching" {
+		t.Fatalf("create: code %d status %q", c, o.Status)
+	}
+	// a driver whose QRIS is not (or no longer) approved cannot take it
+	e.call("PUT", "/driver/qris", drv, map[string]string{"image": tinyPNG}, nil)
+	if c := e.call("POST", "/orders/"+o.ID+"/accept", drv, nil, nil); c != 409 {
+		t.Fatalf("driver with a pending QRIS accepting: got %d want 409", c)
+	}
+	e.call("POST", "/admin/users/"+did+"/qris", adm, map[string]bool{"approve": true}, nil)
+	if c := e.call("POST", "/orders/"+o.ID+"/accept", drv, nil, nil); c != 200 {
+		t.Fatalf("accept after approval: %d", c)
+	}
+	e.call("POST", "/orders/"+o.ID+"/status", drv, map[string]string{"status": "arrived"}, nil)
+	e.call("POST", "/orders/"+o.ID+"/status", drv, map[string]string{"status": "ongoing"}, nil)
+	if c := e.call("POST", "/orders/"+o.ID+"/status", drv, map[string]string{"status": "completed"}, nil); c != 409 {
+		t.Fatalf("completing a QRIS order without the payment step: got %d want 409", c)
+	}
+	if c := e.call("PUT", "/driver/qris", drv, map[string]string{"image": tinyPNG}, nil); c != 409 {
+		t.Fatalf("changing QRIS during a QRIS order: got %d want 409", c)
+	}
+	if c := e.call("POST", "/orders/"+o.ID+"/status", drv, map[string]string{"status": "payment"}, nil); c != 200 {
+		t.Fatalf("arrive at destination: %d", c)
+	}
+	var qr struct {
+		Image  string
+		Driver string `json:"driver_name"`
+	}
+	if c := e.call("GET", "/qris", cust, nil, &qr); c != 200 || qr.Image != tinyPNG || qr.Driver == "" {
+		t.Fatalf("customer must see the driver's QRIS: %d %+v", c, qr)
+	}
+	if c := e.call("POST", "/orders/"+o.ID+"/cancel", cust, map[string]string{}, nil); c != 409 {
+		t.Fatalf("cancel while paying: got %d want 409", c)
+	}
+	if c := e.call("POST", "/orders/"+o.ID+"/paid", drv, nil, nil); c != 403 {
+		t.Fatalf("driver marking paid: got %d want 403", c)
+	}
+	if c := e.call("POST", "/orders/"+o.ID+"/paid", cust, nil, nil); c != 200 {
+		t.Fatalf("customer marks paid: %d", c)
+	}
+	if got := e.balance(drv); got != drvStart {
+		t.Fatalf("no money may move before completion: %d -> %d", drvStart, got)
+	}
+	if c := e.call("POST", "/orders/"+o.ID+"/status", drv, map[string]string{"status": "completed"}, nil); c != 200 {
+		t.Fatalf("complete: %d", c)
+	}
+	if got := e.balance(drv); got != drvStart-o.Fee {
+		t.Fatalf("platform fee: %d -> %d, want -%d", drvStart, got, o.Fee)
+	}
+	if got := e.balance(cust); got != custStart {
+		t.Fatalf("customer wallet must be untouched: %d -> %d", custStart, got)
+	}
+	if c := e.call("GET", "/qris", cust, nil, nil); c != 404 {
+		t.Fatalf("QRIS must be hidden again after completion: %d", c)
 	}
 	if c := e.call("POST", "/orders/"+o.ID+"/rate", cust, map[string]any{"rating": 5, "review": "mantap"}, nil); c != 200 {
 		t.Fatalf("rate: %d", c)
 	}
-	if c := e.call("POST", "/orders/"+o.ID+"/rate", cust, map[string]any{"rating": 4}, nil); c != 409 {
-		t.Fatalf("double rating: got %d want 409", c)
+}
+
+// The driver sees the money arrive, so they can finish even if the customer never tapped "paid".
+func TestDriverCanCompleteQRISWithoutCustomerTap(t *testing.T) {
+	e := newEnv(t)
+	cust := e.login("budi@campcuss.id", "Demo#12345")
+	drv := e.login("dewi@campcuss.id", "Demo#12345")
+	adm := e.login("admin@test.id", "Admin#12345")
+	e.enableQris(t, drv, adm, e.driverID(t, drv))
+	e.call("POST", "/driver/status", drv, map[string]any{"online": true, "lat": -7.4470, "lng": 112.7189}, nil)
+	id, _ := e.toPayment(t, cust, drv)
+	if c := e.call("POST", "/orders/"+id+"/status", drv, map[string]string{"status": "completed"}, nil); c != 200 {
+		t.Fatalf("complete: %d", c)
+	}
+}
+
+func TestAdminConfirmsQRISPayment(t *testing.T) {
+	e := newEnv(t)
+	cust := e.login("budi@campcuss.id", "Demo#12345")
+	drv := e.login("dewi@campcuss.id", "Demo#12345")
+	adm := e.login("admin@test.id", "Admin#12345")
+	e.enableQris(t, drv, adm, e.driverID(t, drv))
+	e.call("POST", "/driver/status", drv, map[string]any{"online": true, "lat": -7.4470, "lng": 112.7189}, nil)
+	drvStart := e.balance(drv)
+	id, fee := e.toPayment(t, cust, drv)
+
+	if c := e.call("POST", "/admin/orders/"+id+"/confirm-payment", cust, nil, nil); c != 403 {
+		t.Fatalf("customer confirming: got %d want 403", c)
+	}
+	if c := e.call("POST", "/admin/orders/"+id+"/confirm-payment", adm, nil, nil); c != 200 {
+		t.Fatalf("admin confirm: %d", c)
+	}
+	if got := e.balance(drv); got != drvStart-fee {
+		t.Fatalf("platform fee: %d -> %d, want -%d", drvStart, got, fee)
+	}
+	if c := e.call("POST", "/admin/orders/"+id+"/confirm-payment", adm, nil, nil); c != 409 {
+		t.Fatalf("confirming twice: got %d want 409", c)
+	}
+	var me struct {
+		ActiveOrder string `json:"active_order"`
+	}
+	e.call("GET", "/me", drv, nil, &me)
+	if me.ActiveOrder != "" {
+		t.Fatalf("driver still busy: %q", me.ActiveOrder)
 	}
 }
 
@@ -212,46 +390,6 @@ func TestCashOrderDeductsFeeFromDriver(t *testing.T) {
 	}
 	if got := e.balance(drv); got != drvStart-o.Fee {
 		t.Fatalf("driver should pay fee %d: %d -> %d", o.Fee, drvStart, got)
-	}
-}
-
-func TestCancelRefundsWallet(t *testing.T) {
-	e := newEnv(t)
-	cust := e.login("budi@campcuss.id", "Demo#12345")
-	start := e.balance(cust)
-	var o struct{ ID string }
-	if c := e.call("POST", "/orders", cust, orderBody("wallet"), &o); c != 201 {
-		t.Fatalf("create: %d", c)
-	}
-	if e.balance(cust) == start {
-		t.Fatal("expected wallet to be charged")
-	}
-	if c := e.call("POST", "/orders/"+o.ID+"/cancel", cust, map[string]string{"reason": "salah titik"}, nil); c != 200 {
-		t.Fatalf("cancel: %d", c)
-	}
-	if got := e.balance(cust); got != start {
-		t.Fatalf("refund expected: %d vs %d", got, start)
-	}
-}
-
-func TestInsufficientWalletBalance(t *testing.T) {
-	e := newEnv(t)
-	adm := e.login("admin@test.id", "Admin#12345")
-	var users []struct {
-		ID, Email string
-		Balance   int64
-	}
-	e.call("GET", "/admin/users?role=customer", adm, nil, &users)
-	if len(users) != 1 {
-		t.Fatalf("expected the demo customer, got %d", len(users))
-	}
-	e.call("POST", "/admin/users/"+users[0].ID+"/adjust", adm, map[string]any{"amount": -users[0].Balance, "note": "kosongkan"}, nil)
-	cust := e.login("budi@campcuss.id", "Demo#12345")
-	if c := e.call("POST", "/orders", cust, orderBody("wallet"), nil); c != 402 {
-		t.Fatalf("empty wallet: got %d want 402", c)
-	}
-	if c := e.call("POST", "/orders", cust, orderBody("cash"), nil); c != 201 {
-		t.Fatalf("cash should still work: %d", c)
 	}
 }
 
