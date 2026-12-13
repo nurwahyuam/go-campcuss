@@ -57,6 +57,10 @@ Konsekuensi:
 - Mengubah data langsung lewat SQL saat server hidup tidak terlihat oleh aplikasi dan bisa tertimpa. Hentikan server dulu, lalu ubah.
 - Cocok untuk development dan demo. Untuk produksi skala besar, ganti paket `store` dengan lapisan repository berbasis query.
 
+## Pembaruan skema otomatis
+
+Saat server start, skema lama diperbarui sendiri (aman dijalankan berulang): kolom `orders.paid_at`, `users.qris_image`, dan `users.qris_status` ditambahkan bila belum ada. User MySQL perlu hak `ALTER` untuk langkah ini.
+
 ## Data lama dari JSON
 
 Data di `data/db.json` tidak diimpor otomatis. Database MySQL yang kosong akan diisi akun admin awal (dan akun demo bila `SEED_DEMO=1`). Untuk tetap memakai file JSON: `DB_DRIVER=json`.

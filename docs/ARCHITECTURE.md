@@ -45,15 +45,16 @@ Aturan dependensi backend: `domain` tidak bergantung pada paket lain; `httpapi` 
 
 ```
 searching ──accept──► accepted ──► arrived ──► ongoing ──► completed
+                                                  └─(QRIS)─► payment ──► completed
     │                     │            │
     └── cancel / timeout / admin cancel (tidak bisa saat ongoing, kecuali admin)
 ```
 
-1. Customer membuat pesanan. Server menghitung tarif, memotong saldo jika bayar saldo, lalu mem-broadcast `new_order` ke driver online yang kendaraannya cocok dan berada dalam radius.
+1. Customer membuat pesanan. Server menghitung tarif (metode bayar: tunai atau QRIS; QRIS hanya bila ada driver dengan QRIS yang disetujui admin; pesanan QRIS hanya dikirim ke driver tersebut), lalu mem-broadcast `new_order` ke driver online yang kendaraannya cocok dan berada dalam radius.
 2. Driver pertama yang menerima menang (dicek di bawah lock, jadi tidak ada double accept).
 3. Posisi driver dikirim tiap ±3 detik; server meneruskannya ke customer lewat event `driver_loc`.
-4. Saat selesai: bayar saldo → driver menerima tarif dikurangi biaya platform; bayar tunai → biaya platform dipotong dari saldo driver.
-5. Batal: pembayaran saldo dikembalikan penuh. Pesanan `searching` yang melewati batas waktu dibatalkan otomatis oleh housekeeping.
+4. Pesanan QRIS: sampai tujuan driver menekan "Sampai tujuan" (status `payment`), customer scan QRIS milik driver lalu menekan "Saya sudah bayar" (`paid_at`), driver menyelesaikan pesanan. Admin juga bisa menyelesaikannya dari daftar pesanan.
+5. Saat selesai: QRIS dan tunai → uang langsung diterima driver, biaya platform dipotong dari saldo driver. Batal: tidak ada uang yang bergerak (pesanan lama berbayar saldo tetap dikembalikan). Pesanan `searching` yang melewati batas waktu dibatalkan otomatis oleh housekeeping.
 
 ## Keamanan
 

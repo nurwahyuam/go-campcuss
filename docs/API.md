@@ -28,14 +28,16 @@ Error selalu berbentuk `{"error": "pesan"}` dengan status HTTP yang sesuai (400,
 | GET | `/orders` | Riwayat (100 terakhir) |
 | GET | `/wallet` | Saldo, 50 transaksi terakhir, permintaan top up/tarik |
 | POST | `/wallet/topup` | `{amount,note}` → permintaan menunggu admin |
-| POST | `/orders/{id}/cancel` | `{reason}`; tidak bisa saat `ongoing` |
+| POST | `/orders/{id}/cancel` | `{reason}`; tidak bisa saat `ongoing` atau `payment` |
+| GET | `/qris` | Driver: `{image,status}` QRIS miliknya. Customer: QRIS driver pesanannya `{image,driver_name}`, hanya saat status `payment`. Selain itu 404 |
 
 ## Customer
 
 | Method | Path | Keterangan |
 |---|---|---|
 | POST | `/fare` | `{service,pickup,dropoff,distance_km}` → `{fare,distance_km,drivers_nearby}` |
-| POST | `/orders` | `{service,pickup,dropoff,distance_km,duration_min,payment,notes}`; `payment` = `cash` atau `wallet`. 402 jika saldo kurang, 409 jika masih ada pesanan aktif |
+| POST | `/orders` | `{service,pickup,dropoff,distance_km,duration_min,payment,notes}`; `payment` = `cash` atau `qris` (`wallet` ditolak, 400). 409 jika masih ada pesanan aktif atau belum ada driver dengan QRIS disetujui |
+| POST | `/orders/{id}/paid` | Customer menyatakan sudah membayar QRIS (hanya saat status `payment`) |
 | POST | `/orders/{id}/rate` | `{rating:1-5,review}` untuk pesanan selesai |
 
 `pickup`/`dropoff`: `{lat,lng,address}`.
@@ -49,7 +51,7 @@ Error selalu berbentuk `{"error": "pesan"}` dengan status HTTP yang sesuai (400,
 | GET | `/driver/available` | Order `searching` di radius dan sesuai kendaraan |
 | GET | `/driver/stats` | Pendapatan hari ini, total, 7 hari, rating |
 | POST | `/orders/{id}/accept` | Terima order. 409 jika sudah diambil; 402 jika saldo kurang untuk biaya order tunai |
-| POST | `/orders/{id}/status` | `{status}`: `arrived` → `ongoing` → `completed` (urutan dipaksa server) |
+| POST | `/orders/{id}/status` | `{status}`: `arrived` → `ongoing` → `completed` (urutan dipaksa server). Pesanan QRIS: `ongoing` → `payment` (sampai tujuan) → `completed`, lalu driver menyelesaikan setelah uang terlihat masuk (`/paid` dari customer hanya informasi) |
 | POST | `/wallet/withdraw` | `{amount,note}` |
 
 ## Admin
@@ -62,7 +64,10 @@ Error selalu berbentuk `{"error": "pesan"}` dengan status HTTP yang sesuai (400,
 | PATCH | `/admin/users/{id}` | `{status: active\|suspended}` (menyetujui driver = `active`) |
 | POST | `/admin/users/{id}/adjust` | `{amount,note}` (negatif untuk mengurangi) |
 | GET | `/admin/orders?status=` | Semua pesanan (`active`, `completed`, `cancelled`) |
-| POST | `/admin/orders/{id}/cancel` | Batalkan pesanan aktif (saldo dikembalikan) |
+| POST | `/admin/orders/{id}/cancel` | Batalkan pesanan aktif |
+| POST | `/admin/orders/{id}/confirm-payment` | Selesaikan pesanan berstatus `payment` setelah uang QRIS terlihat masuk (tanpa menunggu customer atau driver) |
+| PUT / DELETE | `/driver/qris` | Driver unggah / hapus QRIS sendiri: `{image}` data URL PNG, JPEG, atau WebP, maksimal 300 KB. Status jadi `pending` sampai disetujui admin. 409 bila ada pesanan QRIS aktif |
+| GET / POST | `/admin/users/{id}/qris` | Admin lihat gambar QRIS driver, atau `{approve:bool}` untuk menyetujui / menolak. `GET /config` memuat `qris_available` (ada driver aktif ber-QRIS disetujui) |
 | GET | `/admin/requests?status=` | Permintaan top up/tarik |
 | POST | `/admin/requests/{id}/approve` · `/reject` | `{note}` |
 | GET / PUT | `/admin/settings` | Tarif, biaya platform, radius, batas waktu, instruksi top up |

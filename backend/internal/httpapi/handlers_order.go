@@ -63,7 +63,7 @@ func (a *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "Catatan maksimal 300 karakter")
 		return
 	}
-	if q.Payment != "cash" && q.Payment != "wallet" {
+	if q.Payment != "cash" && q.Payment != "qris" {
 		writeErr(w, 400, "Metode pembayaran tidak valid")
 		return
 	}
@@ -98,8 +98,8 @@ func (a *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	km := geo.SaneDistance(q.DistanceKm, straight)
 	fare := geo.CalcFare(sc, km)
-	if q.Payment == "wallet" && cust.Balance < fare {
-		writeErr(w, 402, "Saldo tidak cukup. Top up dulu atau pilih bayar tunai.")
+	if q.Payment == "qris" && !a.qrisAvailableLocked() {
+		writeErr(w, 409, "Belum ada driver dengan QRIS. Pilih bayar tunai.")
 		return
 	}
 	dur := q.DurationMin
@@ -112,9 +112,6 @@ func (a *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 		Pickup: q.Pickup, Dropoff: q.Dropoff, DistanceKm: km, DurationMin: dur,
 		Fare: fare, Fee: fee, DriverEarning: fare - fee, Payment: q.Payment, Notes: q.Notes,
 		Status: domain.StSearching, CreatedAt: time.Now(),
-	}
-	if q.Payment == "wallet" {
-		a.creditLocked(cust, -fare, "order_payment", o.ID, "Pembayaran pesanan "+o.Code)
 	}
 	cust.ActiveOrder = o.ID
 	a.s.DB.Orders[o.ID] = o
@@ -177,7 +174,7 @@ func (a *Server) handleCancel(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 409, "Pesanan sudah selesai atau dibatalkan")
 		return
 	}
-	if o.Status == domain.StOngoing {
+	if o.Status == domain.StOngoing || o.Status == domain.StPayment {
 		writeErr(w, 409, "Perjalanan sedang berlangsung. Hubungi admin jika ada masalah.")
 		return
 	}
@@ -353,9 +350,13 @@ func (a *Server) handleAccept(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 403, "Jenis kendaraan tidak sesuai")
 		return
 	}
-	// a cash order's platform fee is deducted from the driver wallet: need enough balance
-	if o.Payment == "cash" && d.Balance < o.Fee {
-		writeErr(w, 402, "Saldo driver kurang untuk biaya layanan order tunai (Rp"+fmtIDR(o.Fee)+"). Minta top up ke admin.")
+	if o.Payment == "qris" && d.QrisStatus != "approved" {
+		writeErr(w, 409, "QRIS kamu belum disetujui admin. Unggah di menu Akun.")
+		return
+	}
+	// cash and QRIS go straight to the driver, so the platform fee is deducted from the driver wallet: need enough balance
+	if o.Payment != "wallet" && d.Balance < o.Fee {
+		writeErr(w, 402, "Saldo driver kurang untuk biaya layanan order (Rp"+fmtIDR(o.Fee)+"). Minta top up ke admin.")
 		return
 	}
 	now := time.Now()
@@ -391,20 +392,15 @@ func (a *Server) handleAdvance(w http.ResponseWriter, r *http.Request) {
 	case q.Status == domain.StOngoing && o.Status == domain.StArrived:
 		o.Status, o.StartedAt = domain.StOngoing, &now
 		a.notifyLocked(o.CustomerID, "Perjalanan dimulai", "Selamat jalan, hati-hati!", "info")
-	case q.Status == domain.StCompleted && o.Status == domain.StOngoing:
-		o.Status, o.CompletedAt = domain.StCompleted, &now
-		// settlement
-		switch o.Payment {
-		case "wallet": // customer already paid up-front: driver gets fare - fee
-			a.creditLocked(d, o.DriverEarning, "order_earning", o.ID, "Pendapatan pesanan "+o.Code)
-		case "cash": // driver collected the cash: platform fee is deducted from driver wallet
-			a.creditLocked(d, -o.Fee, "order_fee", o.ID, "Biaya layanan pesanan tunai "+o.Code)
-		}
-		if c := a.s.DB.Users[o.CustomerID]; c != nil && c.ActiveOrder == o.ID {
-			c.ActiveOrder = ""
-		}
-		d.ActiveOrder = ""
-		a.notifyLocked(o.CustomerID, "Pesanan selesai", "Terima kasih sudah menggunakan Go Campcuss!", "success")
+	case q.Status == domain.StPayment && o.Status == domain.StOngoing && o.Payment == "qris":
+		// arrived at the destination: the customer now pays the QRIS
+		o.Status = domain.StPayment
+		a.notifyLocked(o.CustomerID, "Sudah sampai tujuan 🎉", "Silakan bayar Rp"+fmtIDR(o.Fare)+" dengan scan QRIS driver.", "info")
+	case q.Status == domain.StCompleted && o.Status == domain.StOngoing && o.Payment != "qris":
+		a.completeLocked(o, d)
+	case q.Status == domain.StCompleted && o.Status == domain.StPayment:
+		// the driver sees the money arrive in their own bank app, so they confirm it themselves
+		a.completeLocked(o, d)
 	default:
 		writeErr(w, 409, "Perubahan status tidak valid")
 		return
@@ -413,6 +409,31 @@ func (a *Server) handleAdvance(w http.ResponseWriter, r *http.Request) {
 	a.pushOrderLocked(o)
 	a.hub.ToRole(realtime.Event{Type: "admin_refresh", Data: "orders"}, domain.RoleAdmin)
 	writeJSON(w, 200, a.viewOrderLocked(o, domain.RoleDriver))
+}
+
+// handleMarkPaid: the customer says the QRIS payment has been made.
+func (a *Server) handleMarkPaid(w http.ResponseWriter, r *http.Request) {
+	id := uid(r)
+	a.s.Mu.Lock()
+	defer a.s.Mu.Unlock()
+	o := a.s.DB.Orders[r.PathValue("id")]
+	if o == nil || o.CustomerID != id {
+		writeErr(w, 404, "Pesanan tidak ditemukan")
+		return
+	}
+	if o.Status != domain.StPayment || o.Payment != "qris" {
+		writeErr(w, 409, "Pesanan ini tidak sedang menunggu pembayaran QRIS")
+		return
+	}
+	if o.PaidAt == nil {
+		now := time.Now()
+		o.PaidAt = &now
+		a.s.MarkDirty()
+		a.notifyLocked(o.DriverID, "Customer sudah membayar", "Pembayaran QRIS pesanan "+o.Code+" sudah dinyatakan. Cek uang masuk, lalu selesaikan.", "success")
+		a.pushOrderLocked(o)
+		a.hub.ToRole(realtime.Event{Type: "admin_refresh", Data: "orders"}, domain.RoleAdmin)
+	}
+	writeJSON(w, 200, a.viewOrderLocked(o, domain.RoleCustomer))
 }
 
 func (a *Server) handleDriverStats(w http.ResponseWriter, r *http.Request) {

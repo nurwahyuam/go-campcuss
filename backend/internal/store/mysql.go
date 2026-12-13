@@ -42,7 +42,32 @@ func NewMySQL(db *sql.DB) (*MySQL, error) {
 			return nil, fmt.Errorf("membuat skema: %w", err)
 		}
 	}
+	if err := migrate(db); err != nil {
+		return nil, fmt.Errorf("memperbarui skema: %w", err)
+	}
 	return &MySQL{db: db, known: map[string]map[string]uint64{}}, nil
+}
+
+// migrate upgrades databases created by an earlier version (CREATE TABLE IF NOT EXISTS never alters a table).
+// Every step is idempotent. Columns are added here and also appear in schema.sql for fresh installs.
+func migrate(db *sql.DB) error {
+	for _, c := range []struct{ table, column, ddl string }{
+		{"orders", "paid_at", "DATETIME(3) NULL"},
+		{"users", "qris_image", "MEDIUMTEXT NULL"},
+		{"users", "qris_status", "VARCHAR(10) NULL"},
+	} {
+		var n int
+		err := db.QueryRow("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?", c.table, c.column).Scan(&n)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if n == 0 {
+			if _, err := db.Exec("ALTER TABLE `" + c.table + "` ADD COLUMN `" + c.column + "` " + c.ddl); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Close closes the underlying connection pool.
@@ -89,12 +114,12 @@ func (t table) deleteByKey() string {
 var (
 	tUsers = table{"users", []string{"id", "name", "email", "phone", "role", "status", "pass_hash", "balance",
 		"vehicle_type", "vehicle_plate", "vehicle_model", "vehicle_color", "online", "lat", "lng", "heading",
-		"loc_updated", "active_order", "rating_sum", "rating_count", "created_at"}}
+		"loc_updated", "active_order", "rating_sum", "rating_count", "created_at", "qris_image", "qris_status"}}
 	tOrders = table{"orders", []string{"id", "code", "customer_id", "driver_id", "service",
 		"pickup_lat", "pickup_lng", "pickup_address", "dropoff_lat", "dropoff_lng", "dropoff_address",
 		"distance_km", "duration_min", "fare", "fee", "driver_earning", "payment", "notes", "status",
 		"rating", "review", "cancel_reason", "cancelled_by",
-		"created_at", "accepted_at", "arrived_at", "started_at", "completed_at", "cancelled_at"}}
+		"created_at", "accepted_at", "arrived_at", "started_at", "completed_at", "paid_at", "cancelled_at"}}
 	tTxs      = table{"transactions", []string{"id", "user_id", "type", "amount", "balance", "order_id", "note", "created_at"}}
 	tRequests = table{"wallet_requests", []string{"id", "user_id", "type", "amount", "note", "status", "resolve_note", "created_at", "resolved_at"}}
 	tLocs     = table{"locations", []string{"id", "name", "category", "lat", "lng", "sort_order"}}
@@ -160,7 +185,8 @@ func userRow(u *domain.User) row {
 	}
 	return row{u.ID, clip(u.Name, 60), clip(u.Email, 120), clip(u.Phone, 20), string(u.Role), clip(u.Status, 16),
 		clip(u.PassHash, 255), u.Balance, vt, vp, vm, vc, u.Online, u.Lat, u.Lng, u.Heading,
-		ntime(u.LocUpdated), nstr(u.ActiveOrder), u.RatingSum, u.RatingCount, tm(u.CreatedAt)}
+		ntime(u.LocUpdated), nstr(u.ActiveOrder), u.RatingSum, u.RatingCount, tm(u.CreatedAt),
+		nstr(u.QrisImage), nstr(u.QrisStatus)}
 }
 
 func orderRow(o *domain.Order) row {
@@ -169,7 +195,7 @@ func orderRow(o *domain.Order) row {
 		o.Dropoff.Lat, o.Dropoff.Lng, clip(o.Dropoff.Address, 255),
 		o.DistanceKm, o.DurationMin, o.Fare, o.Fee, o.DriverEarning, clip(o.Payment, 8), clip(o.Notes, 300), clip(o.Status, 12),
 		o.Rating, clip(o.Review, 300), clip(o.CancelReason, 255), clip(o.CancelledBy, 16),
-		tm(o.CreatedAt), ntimeP(o.AcceptedAt), ntimeP(o.ArrivedAt), ntimeP(o.StartedAt), ntimeP(o.CompletedAt), ntimeP(o.CancelledAt)}
+		tm(o.CreatedAt), ntimeP(o.AcceptedAt), ntimeP(o.ArrivedAt), ntimeP(o.StartedAt), ntimeP(o.CompletedAt), ntimeP(o.PaidAt), ntimeP(o.CancelledAt)}
 }
 
 func txRow(t *domain.Transaction) row {
@@ -241,11 +267,11 @@ func (m *MySQL) Load() (*domain.DB, error) {
 	if err := m.each(tUsers.selectAll(""), func(r *sql.Rows) error {
 		var u domain.User
 		var role string
-		var vt, vp, vm, vc, ao sql.NullString
+		var vt, vp, vm, vc, ao, qi, qs sql.NullString
 		var lu sql.NullTime
 		if err := r.Scan(&u.ID, &u.Name, &u.Email, &u.Phone, &role, &u.Status, &u.PassHash, &u.Balance,
 			&vt, &vp, &vm, &vc, &u.Online, &u.Lat, &u.Lng, &u.Heading, &lu, &ao,
-			&u.RatingSum, &u.RatingCount, &u.CreatedAt); err != nil {
+			&u.RatingSum, &u.RatingCount, &u.CreatedAt, &qi, &qs); err != nil {
 			return err
 		}
 		u.Role = domain.Role(role)
@@ -256,6 +282,7 @@ func (m *MySQL) Load() (*domain.DB, error) {
 			u.LocUpdated = lu.Time.UTC()
 		}
 		u.ActiveOrder = ao.String
+		u.QrisImage, u.QrisStatus = qi.String, qs.String
 		u.CreatedAt = u.CreatedAt.UTC()
 		out.Users[u.ID] = &u
 		return nil
@@ -266,17 +293,18 @@ func (m *MySQL) Load() (*domain.DB, error) {
 	if err := m.each(tOrders.selectAll(""), func(r *sql.Rows) error {
 		var o domain.Order
 		var drv sql.NullString
-		var acc, arr, sta, com, can sql.NullTime
+		var acc, arr, sta, com, pai, can sql.NullTime
 		if err := r.Scan(&o.ID, &o.Code, &o.CustomerID, &drv, &o.Service,
 			&o.Pickup.Lat, &o.Pickup.Lng, &o.Pickup.Address, &o.Dropoff.Lat, &o.Dropoff.Lng, &o.Dropoff.Address,
 			&o.DistanceKm, &o.DurationMin, &o.Fare, &o.Fee, &o.DriverEarning, &o.Payment, &o.Notes, &o.Status,
 			&o.Rating, &o.Review, &o.CancelReason, &o.CancelledBy,
-			&o.CreatedAt, &acc, &arr, &sta, &com, &can); err != nil {
+			&o.CreatedAt, &acc, &arr, &sta, &com, &pai, &can); err != nil {
 			return err
 		}
 		o.DriverID = drv.String
 		o.CreatedAt = o.CreatedAt.UTC()
 		o.AcceptedAt, o.ArrivedAt, o.StartedAt, o.CompletedAt, o.CancelledAt = ptrTime(acc), ptrTime(arr), ptrTime(sta), ptrTime(com), ptrTime(can)
+		o.PaidAt = ptrTime(pai)
 		out.Orders[o.ID] = &o
 		return nil
 	}); err != nil {
@@ -347,12 +375,18 @@ func (m *MySQL) Load() (*domain.DB, error) {
 		return nil, wrap("settings", err)
 	}
 
-	haveSecret := false
-	switch err := m.db.QueryRow("SELECT `v` FROM `meta` WHERE `k` = ?", jwtSecretKey).Scan(&out.JWTSecret); {
-	case err == nil:
-		haveSecret = true
-	case errors.Is(err, sql.ErrNoRows):
-	default:
+	metaPresent := map[string]bool{}
+	if err := m.each(tMeta.selectAll(""), func(r *sql.Rows) error {
+		var k, v string
+		if err := r.Scan(&k, &v); err != nil {
+			return err
+		}
+		metaPresent[k] = true
+		if k == jwtSecretKey {
+			out.JWTSecret = v
+		}
+		return nil
+	}); err != nil {
 		return nil, wrap("meta", err)
 	}
 
@@ -361,11 +395,14 @@ func (m *MySQL) Load() (*domain.DB, error) {
 	defer m.mu.Unlock()
 	m.known = map[string]map[string]uint64{}
 	for _, tr := range rowsOf(out) {
-		if (tr.t.name == tSettings.name && !haveSettings) || (tr.t.name == tMeta.name && !haveSecret) {
+		if tr.t.name == tSettings.name && !haveSettings {
 			continue
 		}
 		k := make(map[string]uint64, len(tr.rows))
 		for _, r := range tr.rows {
+			if tr.t.name == tMeta.name && !metaPresent[keyOf(r)] {
+				continue // not stored yet: the first flush must write it
+			}
 			k[keyOf(r)] = hashRow(r)
 		}
 		m.known[tr.t.name] = k

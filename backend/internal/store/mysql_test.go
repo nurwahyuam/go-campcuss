@@ -106,15 +106,6 @@ func (s *fakeStmt) Query(args []driver.Value) (driver.Rows, error) {
 				n = len(t.cols)
 			}
 		}
-		if m[1] == "meta" && strings.Contains(s.q, "SELECT `v`") {
-			// single-column query: serve only the `v` column of the canned (k, v) rows
-			n = 1
-			var only [][]driver.Value
-			for _, r := range data {
-				only = append(only, []driver.Value{r[1]})
-			}
-			data = only
-		}
 	}
 	return &fakeRows{n: n, data: data}, nil
 }
@@ -178,13 +169,14 @@ func fixture() *domain.DB {
 			"u2": {ID: "u2", Name: "Dewi", Email: "dewi@x.id", Phone: "0813", Role: domain.RoleDriver, Status: "active",
 				PassHash: "pbkdf2$1$c$d", Balance: 57200, CreatedAt: ts(1), Online: true, Lat: -7.44, Lng: 112.71, Heading: 90,
 				LocUpdated: ts(5), RatingSum: 9, RatingCount: 2,
+				QrisImage: "data:image/png;base64," + strings.Repeat("QUJD", 5000), QrisStatus: "approved", // 20 KB: must never be clipped
 				Vehicle: &domain.Vehicle{Type: "motor", Plate: "L 1 AB", Model: "Beat", Color: "Hitam"}},
 		},
 		Orders: map[string]*domain.Order{
 			"o1": {ID: "o1", Code: "GC-AAAAA", CustomerID: "u1", DriverID: "u2", Service: "ride",
 				Pickup: domain.Place{Lat: -7.4478, Lng: 112.7183, Address: "Gerbang"}, Dropoff: domain.Place{Lat: -7.446, Lng: 112.72, Address: "Kantin"},
-				DistanceKm: 0.35, DurationMin: 2, Fare: 8000, Fee: 800, DriverEarning: 7200, Payment: "wallet", Status: "completed",
-				Rating: 5, Review: "mantap", CreatedAt: ts(2), AcceptedAt: tp(3), ArrivedAt: tp(4), StartedAt: tp(5), CompletedAt: tp(6)},
+				DistanceKm: 0.35, DurationMin: 2, Fare: 8000, Fee: 800, DriverEarning: 7200, Payment: "qris", Status: "completed",
+				Rating: 5, Review: "mantap", CreatedAt: ts(2), AcceptedAt: tp(3), ArrivedAt: tp(4), StartedAt: tp(5), CompletedAt: tp(6), PaidAt: tp(6)},
 			"o2": {ID: "o2", Code: "GC-BBBBB", CustomerID: "u1", Service: "ride", Pickup: domain.Place{Lat: -7.4478, Lng: 112.7183, Address: "Gerbang"},
 				Dropoff: domain.Place{Lat: -7.446, Lng: 112.72, Address: "Kantin"}, DistanceKm: 0.4, DurationMin: 3, Fare: 8000, Fee: 800,
 				DriverEarning: 7200, Payment: "cash", Notes: "depan gerbang", Status: "searching", CreatedAt: ts(7)},
@@ -266,6 +258,9 @@ func TestMySQLRoundTrip(t *testing.T) {
 	}
 	if got.JWTSecret != "s3cret" {
 		t.Errorf("jwt secret = %q", got.JWTSecret)
+	}
+	if got.Users["u2"].QrisImage != want.Users["u2"].QrisImage || got.Users["u2"].QrisStatus != "approved" {
+		t.Errorf("driver qris changed on the way: %d chars, want %d", len(got.Users["u2"].QrisImage), len(want.Users["u2"].QrisImage))
 	}
 
 	// Nothing changed since loading, so the next flush must be a no-op.
@@ -390,5 +385,24 @@ func TestMySQLStatements(t *testing.T) {
 				t.Errorf("column %s.%s missing from schema.sql", tb.name, c)
 			}
 		}
+	}
+}
+
+func TestMySQLMigratesOlderDatabases(t *testing.T) {
+	f := &fakeDB{tables: map[string][][]driver.Value{}}
+	db := sql.OpenDB(fakeConnector{f})
+	defer db.Close()
+	if _, err := NewMySQL(db); err != nil {
+		t.Fatal(err)
+	}
+	// the fake reports no information_schema rows, i.e. an old database without the newer columns
+	var alters []string
+	for _, c := range f.calls {
+		if strings.HasPrefix(c.query, "ALTER TABLE") {
+			alters = append(alters, c.query)
+		}
+	}
+	if len(alters) != 3 || !strings.Contains(alters[0], "paid_at") || !strings.Contains(alters[1], "qris_image") || !strings.Contains(alters[2], "qris_status") {
+		t.Fatalf("expected paid_at, qris_image and qris_status migrations, got %v", alters)
 	}
 }
