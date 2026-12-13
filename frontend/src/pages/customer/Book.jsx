@@ -185,7 +185,7 @@ export default function Book() {
   }
 
   const sheetPad = dropoff && pickup ? 360 : 200
-  const canWallet = user.balance >= fare
+  const qrisOn = !!cfg?.qris_available
 
   return (
     <div className="relative h-full">
@@ -281,12 +281,12 @@ export default function Book() {
                   <button role="radio" aria-checked={payment === 'cash'} onClick={() => setPayment('cash')} className={'flex items-center gap-2 rounded-2xl px-3 py-2.5 text-left text-sm font-semibold ring-1 ' + (payment === 'cash' ? 'bg-brand-50 text-brand ring-brand' : 'ring-line')}>
                     <Icon name="cash" size={18} />Tunai
                   </button>
-                  <button role="radio" aria-checked={payment === 'wallet'} onClick={() => setPayment('wallet')} className={'flex items-center gap-2 rounded-2xl px-3 py-2.5 text-left text-sm font-semibold ring-1 ' + (payment === 'wallet' ? 'bg-brand-50 text-brand ring-brand' : 'ring-line')}>
-                    <Icon name="wallet" size={18} /><span className="min-w-0"><span className="block">Saldo</span><span className={'block truncate text-xs font-medium ' + (canWallet || !route ? 'text-mute' : 'text-coral-700')}>{idr(user.balance)}</span></span>
+                  <button role="radio" aria-checked={payment === 'qris'} disabled={!qrisOn} onClick={() => setPayment('qris')} className={'flex items-center gap-2 rounded-2xl px-3 py-2.5 text-left text-sm font-semibold ring-1 disabled:opacity-50 ' + (payment === 'qris' ? 'bg-brand-50 text-brand ring-brand' : 'ring-line')}>
+                    <Icon name="qr" size={18} /><span className="min-w-0"><span className="block">QRIS</span><span className="block truncate text-xs font-medium text-mute">{qrisOn ? 'Bayar saat sampai tujuan' : 'Belum ada driver QRIS'}</span></span>
                   </button>
                 </div>
-                <button className="btn-primary mt-3 w-full py-3.5" disabled={busy || !route || routing || (payment === 'wallet' && !canWallet)} onClick={order}>
-                  {busy ? <Spinner /> : payment === 'wallet' && !canWallet ? 'Saldo tidak cukup' : `Pesan ${sc?.name || ''} · ${idr(fare)}`}
+                <button className="btn-primary mt-3 w-full py-3.5" disabled={busy || !route || routing} onClick={order}>
+                  {busy ? <Spinner /> : `Pesan ${sc?.name || ''} · ${idr(fare)}`}
                 </button>
                 {nearby === 0 && <p className="mt-2 text-center text-xs font-semibold text-sun-600">Belum ada driver online di sekitarmu. Pesanan tetap bisa dibuat dan akan menunggu.</p>}
                 {nearby > 0 && <p className="mt-2 text-center text-xs font-semibold text-mint-700">{nearby} driver tersedia di sekitar titik jemput</p>}

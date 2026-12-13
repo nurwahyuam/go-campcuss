@@ -3,15 +3,22 @@ import Icon from '../../components/Icon'
 import MapView from '../../components/MapView'
 import { Avatar, Confirm, Sheet, Spinner } from '../../components/UI'
 import { api } from '../../services/api'
+import { Link } from 'react-router-dom'
 import { useAuth, useConfig, useEvent, useToast } from '../../context/AppContext'
 import { getPosition, getRoute } from '../../services/geo'
-import { idr, km as fmtKm, SERVICE_ICON } from '../../utils/format'
+import { idr, km as fmtKm, payLabel, SERVICE_ICON } from '../../utils/format'
 import { addPoint } from '../../utils/trail'
 
 const NEXT = {
   accepted: { to: 'arrived', label: 'Saya sudah tiba di titik jemput', icon: 'pin' },
   arrived: { to: 'ongoing', label: 'Mulai perjalanan', icon: 'bolt' },
   ongoing: { to: 'completed', label: 'Selesaikan perjalanan', icon: 'check' },
+}
+// QRIS orders end with a payment step at the destination
+const nextOf = (o) => {
+  if (o.status === 'ongoing' && o.payment === 'qris') return { to: 'payment', label: 'Sampai tujuan · minta bayar QRIS', icon: 'qr' }
+  if (o.status === 'payment') return { to: 'completed', label: 'Pembayaran diterima, selesaikan', icon: 'check' }
+  return NEXT[o.status]
 }
 
 function JobCard({ o, onAccept, busy }) {
@@ -23,7 +30,7 @@ function JobCard({ o, onAccept, busy }) {
           <p className="truncate font-bold">{o.customer?.name}</p>
           <p className="text-xs text-mute">{fmtKm(o.pickup_distance_km)} dari kamu · {fmtKm(o.distance_km)} perjalanan</p>
         </div>
-        <div className="text-right"><p className="font-display text-lg font-extrabold">{idr(o.driver_earning)}</p><p className="text-xs text-mute">{o.payment === 'cash' ? 'Tunai' : 'Saldo'}</p></div>
+        <div className="text-right"><p className="font-display text-lg font-extrabold">{idr(o.driver_earning)}</p><p className="text-xs text-mute">{payLabel(o.payment)}</p></div>
       </div>
       <div className="mb-3 flex items-start gap-3 rounded-2xl bg-paper p-3 text-sm">
         <div className="flex flex-col items-center pt-1"><span className="h-2.5 w-2.5 rounded-full bg-brand" /><span className="my-1 h-4 w-px bg-line" /><span className="h-2.5 w-2.5 rounded-[3px] bg-sun" /></div>
@@ -121,7 +128,7 @@ export default function DriverHome() {
     catch (e) { toast({ title: 'Tidak bisa menerima', body: e.message, kind: 'error' }); loadJobs() } finally { setBusy(false) }
   }
   const advance = async () => {
-    const nx = NEXT[order.status]
+    const nx = nextOf(order)
     setBusy(true)
     try {
       const r = await api(`/orders/${order.id}/status`, { method: 'POST', body: { status: nx.to } })
@@ -139,9 +146,9 @@ export default function DriverHome() {
   const onMapClick = (p) => { if (!sim || !online) return; setPos(p); sendLoc(p) }
 
   // route to the current target
-  const active = order && ['accepted', 'arrived', 'ongoing'].includes(order.status) ? order : null
+  const active = order && ['accepted', 'arrived', 'ongoing', 'payment'].includes(order.status) ? order : null
   useEffect(() => {
-    if (!active || !pos) { setRoute(null); return }
+    if (!active || !pos || active.status === 'payment') { setRoute(null); return }
     const to = active.status === 'ongoing' ? active.dropoff : active.pickup
     const key = active.status
     const last = lastRouteFrom.current
@@ -170,7 +177,7 @@ export default function DriverHome() {
     return m
   }, [active, jobs, pos, online])
   const fit = useMemo(() => {
-    if (active && pos) return [pos, active.status === 'ongoing' ? active.dropoff : active.pickup]
+    if (active && pos) return [pos, ['ongoing', 'payment'].includes(active.status) ? active.dropoff : active.pickup]
     if (jobs.length && pos) return [pos, ...jobs.map((j) => j.pickup)]
     return pos ? [pos] : null
   }, [active, jobs, pos])
@@ -212,6 +219,11 @@ export default function DriverHome() {
                   <span className={'absolute top-1 grid h-8 w-8 place-items-center rounded-full bg-white shadow transition-all ' + (online ? 'left-[40px]' : 'left-1')}>{busy ? <Spinner className="h-4 w-4 text-mute" /> : <Icon name="power" size={16} className={online ? 'text-mint-700' : 'text-mute'} />}</span>
                 </button>
               </div>
+              {user.qris_status !== 'approved' && (
+                <Link to="/driver/profile" className="mt-3 block rounded-xl bg-sun-100 px-3 py-2 text-xs font-semibold text-sun-600">
+                  {user.qris_status === 'pending' ? 'QRIS-mu menunggu persetujuan admin. Order QRIS belum masuk.' : 'Unggah QRIS di menu Akun agar bisa menerima order dengan pembayaran QRIS.'}
+                </Link>
+              )}
               <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs text-mute">
                 <input type="checkbox" checked={sim} disabled={online} onChange={(e) => { setSim(e.target.checked); if (e.target.checked && !pos) setPos(center) }} className="h-4 w-4 accent-brand" />
                 Mode simulasi (tanpa GPS): ketuk peta untuk memindahkan posisimu{online && sim ? '' : online ? ' — matikan online dulu untuk mengubah' : ''}
@@ -229,10 +241,10 @@ export default function DriverHome() {
             <>
               <div className="mb-3 flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <h2 className="truncate text-xl font-bold">{active.status === 'ongoing' ? 'Antar ke tujuan' : active.status === 'arrived' ? 'Tunggu penumpang' : 'Jemput penumpang'}</h2>
-                  <p className="truncate text-sm text-mute">{active.status === 'ongoing' ? active.dropoff.address : active.pickup.address}</p>
+                  <h2 className="truncate text-xl font-bold">{active.status === 'payment' ? 'Menunggu pembayaran' : active.status === 'ongoing' ? 'Antar ke tujuan' : active.status === 'arrived' ? 'Tunggu penumpang' : 'Jemput penumpang'}</h2>
+                  <p className="truncate text-sm text-mute">{['ongoing', 'payment'].includes(active.status) ? active.dropoff.address : active.pickup.address}</p>
                 </div>
-                {route && <div className="shrink-0 rounded-2xl bg-brand-50 px-3.5 py-2 text-center"><p className="font-display text-lg font-extrabold leading-none text-brand">{fmtKm(route.km)}</p><p className="text-xs font-semibold text-brand">{route.min} mnt</p></div>}
+                {route && active.status !== 'payment' && <div className="shrink-0 rounded-2xl bg-brand-50 px-3.5 py-2 text-center"><p className="font-display text-lg font-extrabold leading-none text-brand">{fmtKm(route.km)}</p><p className="text-xs font-semibold text-brand">{route.min} mnt</p></div>}
               </div>
               <div className="mb-3 flex items-center gap-3 rounded-3xl bg-paper p-3">
                 <Avatar name={c?.name || '?'} tone="sun" />
@@ -241,13 +253,19 @@ export default function DriverHome() {
               </div>
               {active.notes && <p className="mb-3 rounded-xl bg-sun-100 px-3 py-2 text-sm"><b>Catatan:</b> {active.notes}</p>}
               <div className="mb-3 flex items-center justify-between rounded-2xl ring-1 ring-line px-4 py-3 text-sm">
-                <span className="text-mute">{active.payment === 'cash' ? 'Tagih tunai' : 'Sudah dibayar (saldo)'}</span>
+                <span className="text-mute">{active.payment === 'cash' ? 'Tagih tunai' : 'Dibayar via QRIS-mu'}</span>
                 <span className="font-display text-lg font-extrabold">{idr(active.fare)}</span>
               </div>
-              <button className="btn-primary w-full py-3.5" disabled={busy} onClick={() => (active.status === 'ongoing' ? setConfirm('complete') : advance())}>
-                <Icon name={NEXT[active.status].icon} size={18} />{NEXT[active.status].label}
+              {active.status === 'payment' && (
+                <p className={'mb-3 rounded-xl px-3 py-2 text-sm font-semibold ' + (active.paid_at ? 'bg-mint-100 text-mint-700' : 'bg-sun-100 text-sun-600')}>
+                  {active.paid_at ? 'Customer menyatakan sudah membayar. Cek uang masuk di aplikasi bankmu, lalu selesaikan.' : 'Customer sedang scan QRIS-mu. Cek uang masuk di aplikasi bankmu sebelum menyelesaikan.'}
+                </p>
+              )}
+              <button className="btn-primary w-full py-3.5" disabled={busy}
+                onClick={() => (nextOf(active).to === 'completed' ? setConfirm('complete') : advance())}>
+                <Icon name={nextOf(active).icon} size={18} />{nextOf(active).label}
               </button>
-              {active.status !== 'ongoing' && <button className="btn-danger mt-2 w-full" onClick={() => setConfirm('cancel')}>Batalkan order</button>}
+              {['accepted', 'arrived'].includes(active.status) && <button className="btn-danger mt-2 w-full" onClick={() => setConfirm('cancel')}>Batalkan order</button>}
               {sim && <p className="mt-3 text-center text-xs text-mute">Mode simulasi: ketuk peta untuk menggerakkan posisimu dan lihat pelanggan melacak secara live.</p>}
             </>
           )}
@@ -255,7 +273,7 @@ export default function DriverHome() {
       </Sheet>
 
       <Confirm open={confirm === 'complete'} onClose={() => setConfirm(null)} onConfirm={advance} busy={busy} title="Selesaikan perjalanan?" confirmLabel="Ya, selesai"
-        text={active?.payment === 'cash' ? `Pastikan kamu sudah menerima uang tunai ${idr(active.fare)} dari penumpang. Biaya layanan ${idr(active.fee)} dipotong dari saldomu.` : `Pembayaran sudah lunas lewat saldo. Pendapatan bersih ${idr(active?.driver_earning)} masuk ke saldomu.`} />
+        text={active?.payment === 'cash' ? `Pastikan kamu sudah menerima uang tunai ${idr(active.fare)} dari penumpang. Biaya layanan ${idr(active.fee)} dipotong dari saldomu.` : `Pastikan ${idr(active?.fare)} dari QRIS sudah masuk ke rekeningmu. Biaya layanan ${idr(active?.fee)} dipotong dari saldo.`} />
       <Confirm open={confirm === 'cancel'} onClose={() => setConfirm(null)} onConfirm={cancel} busy={busy} danger title="Batalkan order?" confirmLabel="Ya, batalkan"
         text="Penumpang akan diberi tahu dan perlu memesan ulang. Hindari membatalkan terlalu sering." />
     </div>

@@ -6,6 +6,7 @@ import { useEvent, useToast } from '../../context/AppContext'
 import { idr } from '../../utils/format'
 
 const TABS = [['', 'Semua'], ['driver', 'Driver'], ['customer', 'Customer']]
+const QR = { pending: ['QRIS menunggu', 'bg-sun-100 text-sun-600'], approved: ['QRIS disetujui', 'bg-mint-100 text-mint-700'], rejected: ['QRIS ditolak', 'bg-coral-100 text-coral-700'] }
 const ST = { active: ['Aktif', 'bg-mint-100 text-mint-700'], pending: ['Menunggu', 'bg-sun-100 text-sun-600'], suspended: ['Ditangguhkan', 'bg-coral-100 text-coral-700'] }
 
 export default function Users() {
@@ -17,6 +18,7 @@ export default function Users() {
   const [amt, setAmt] = useState('')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  const [qr, setQr] = useState(null) // { user, image }
   const load = useCallback(() => api(`/admin/users?role=${tab}&q=${encodeURIComponent(q)}`).then(setList).catch(() => setList([])), [tab, q])
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t) }, [load])
   useEvent('admin_refresh', load)
@@ -29,6 +31,15 @@ export default function Users() {
     e.preventDefault(); setBusy(true)
     try { await api(`/admin/users/${adj.id}/adjust`, { method: 'POST', body: { amount: Number(amt), note } }); toast({ title: 'Saldo disesuaikan', kind: 'success' }); setAdj(null); setAmt(''); setNote(''); load() }
     catch (x) { toast({ title: x.message, kind: 'error' }) } finally { setBusy(false) }
+  }
+  const openQris = async (u) => {
+    try { const d = await api(`/admin/users/${u.id}/qris`); setQr({ user: u, image: d.image, status: d.status }) }
+    catch (e) { toast({ title: e.message, kind: 'error' }) }
+  }
+  const review = async (approve) => {
+    setBusy(true)
+    try { await api(`/admin/users/${qr.user.id}/qris`, { method: 'POST', body: { approve } }); toast({ title: approve ? 'QRIS disetujui' : 'QRIS ditolak', kind: 'success' }); setQr(null); load() }
+    catch (e) { toast({ title: e.message, kind: 'error' }) } finally { setBusy(false) }
   }
   return (
     <div className="mx-auto max-w-6xl pb-10">
@@ -53,12 +64,14 @@ export default function Users() {
                 <span className="font-semibold capitalize text-ink">{u.role}</span>
                 {u.vehicle && <span>{u.vehicle.model} · {u.vehicle.plate}</span>}
                 {u.role === 'driver' && <span>★ {u.rating ? u.rating.toFixed(1) : '—'}</span>}
+                {u.qris_status && <span className={'chip ' + QR[u.qris_status][1]}>{QR[u.qris_status][0]}</span>}
                 <span className="ml-auto font-bold text-ink">{idr(u.balance)}</span>
               </div>
               {u.role !== 'admin' && (
                 <div className="mt-3 flex flex-wrap gap-2">
                   {u.status !== 'active' && <button className="btn-primary btn-sm" onClick={() => setStatus(u, 'active')}>{u.status === 'pending' ? 'Setujui' : 'Aktifkan'}</button>}
                   {u.status === 'active' && <button className="btn-danger btn-sm" onClick={() => setStatus(u, 'suspended')}>Tangguhkan</button>}
+                  {(u.qris_status === 'pending' || u.qris_status === 'approved') && <button className={u.qris_status === 'pending' ? 'btn-primary btn-sm' : 'btn-ghost btn-sm'} onClick={() => openQris(u)}>{u.qris_status === 'pending' ? 'Periksa QRIS' : 'Lihat QRIS'}</button>}
                   <button className="btn-ghost btn-sm" onClick={() => setAdj(u)}>Sesuaikan saldo</button>
                 </div>
               )}
@@ -66,6 +79,20 @@ export default function Users() {
           ))}
         </ul>
       )}
+      <Modal open={!!qr} onClose={() => setQr(null)} title={qr ? `QRIS ${qr.user.name}` : ''}>
+        {qr && (
+          <div className="space-y-4">
+            <p className="text-sm text-mute">Pastikan QRIS ini milik driver yang bersangkutan (nama merchant atau pemilik tampil saat discan). Customer akan membayar ke kode ini.</p>
+            <div className="mx-auto grid h-64 w-64 place-items-center overflow-hidden rounded-2xl bg-paper p-2 ring-1 ring-line"><img src={qr.image} alt={`QRIS ${qr.user.name}`} className="h-full w-full object-contain" /></div>
+            {qr.status === 'pending' ? (
+              <div className="grid grid-cols-2 gap-2">
+                <button className="btn-danger" disabled={busy} onClick={() => review(false)}>Tolak</button>
+                <button className="btn-primary" disabled={busy} onClick={() => review(true)}>{busy ? <Spinner /> : 'Setujui'}</button>
+              </div>
+            ) : <button className="btn-danger w-full" disabled={busy} onClick={() => review(false)}>Cabut persetujuan</button>}
+          </div>
+        )}
+      </Modal>
       <Modal open={!!adj} onClose={() => setAdj(null)} title={adj ? `Saldo ${adj.name}` : ''}>
         <form onSubmit={adjust} className="space-y-4">
           <p className="text-sm text-mute">Saldo saat ini {idr(adj?.balance)}. Pakai angka negatif untuk mengurangi.</p>

@@ -5,12 +5,12 @@ import { PageHead } from '../../components/Layouts'
 import { Empty, Modal, PageLoader, StatusChip, Stars } from '../../components/UI'
 import { api } from '../../services/api'
 import { useAuth, useEvent } from '../../context/AppContext'
-import { dateTime, idr, km, SERVICE_ICON } from '../../utils/format'
+import { dateTime, idr, km, payLabel, SERVICE_ICON } from '../../utils/format'
 
 export function OrderDetail({ o, role }) {
   const rows = [
     ['Kode', o.code], ['Waktu', dateTime(o.created_at)], ['Jarak', km(o.distance_km)],
-    ['Pembayaran', o.payment === 'cash' ? 'Tunai' : 'Saldo'],
+    ['Pembayaran', payLabel(o.payment) + (o.payment === 'qris' && o.status === 'payment' ? (o.paid_at ? ' · customer sudah bayar' : ' · menunggu customer') : '')],
     ['Total tarif', idr(o.fare)],
     ...(role === 'driver' ? [['Biaya layanan', '−' + idr(o.fee)], ['Pendapatan bersih', idr(o.driver_earning)]] : []),
     ...(role === 'customer' && o.driver ? [['Driver', `${o.driver.name} · ${o.driver.vehicle?.plate || ''}`]] : []),

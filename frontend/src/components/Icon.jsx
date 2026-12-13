@@ -27,6 +27,7 @@ const P = {
   up: 'M7 17 17 7M7 7h10v10',
   down: 'M17 7 7 17M17 17H7V7',
   cash: 'M2 7h20v10H2zM12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+  qr: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM20 14v3M14 20h3M20 20v1',
   power: 'M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0',
   trash: 'M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14',
   edit: 'M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4',

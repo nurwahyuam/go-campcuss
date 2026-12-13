@@ -6,14 +6,15 @@ import { Avatar, Confirm, PageLoader, Sheet, Spinner, Stars } from '../../compon
 import { api } from '../../services/api'
 import { useAuth, useEvent, useToast } from '../../context/AppContext'
 import { getRoute, haversine } from '../../services/geo'
-import { idr, km as fmtKm } from '../../utils/format'
+import { idr, km as fmtKm, payLabel } from '../../utils/format'
 import { addPoint } from '../../utils/trail'
 
-const STEPS = ['accepted', 'arrived', 'ongoing', 'completed']
+const STEPS = ['accepted', 'arrived', 'ongoing', 'payment', 'completed']
 const COPY = {
   accepted: ['Driver menuju titik jemput', 'Tunggu di titik jemput ya.'],
   arrived: ['Driver sudah tiba', 'Temui driver di titik jemput.'],
   ongoing: ['Dalam perjalanan', 'Duduk manis, hati-hati di jalan.'],
+  payment: ['Sudah sampai tujuan', 'Bayar ke driver dengan scan QRIS.'],
 }
 
 export default function Track() {
@@ -32,6 +33,8 @@ export default function Track() {
   const [rating, setRating] = useState(0)
   const [review, setReview] = useState('')
   const [elapsed, setElapsed] = useState(0)
+  const [qris, setQris] = useState(null)
+  const [payee, setPayee] = useState('')
   const lastRouteFrom = useRef(null)
 
   useEffect(() => { api(`/orders/${id}`).then((x) => { setO(x); setTrail(x.trail || []) }).catch(() => setGone(true)) }, [id])
@@ -50,6 +53,12 @@ export default function Track() {
     const i = setInterval(tick, 1000)
     return () => clearInterval(i)
   }, [o?.status, o?.created_at])
+
+  // the QRIS is only handed out while this order waits for payment
+  useEffect(() => {
+    if (o?.status !== 'payment') return
+    api('/qris').then((d) => { setQris(d.image); setPayee(d.driver_name || '') }).catch(() => setQris(''))
+  }, [o?.status])
 
   const dPos = driverPos || (o?.driver ? { lat: o.driver.lat, lng: o.driver.lng } : null)
   const status = o?.status
@@ -74,7 +83,7 @@ export default function Track() {
   const markers = useMemo(() => {
     if (!o) return []
     const m = [{ id: 'p', kind: 'pickup', lat: o.pickup.lat, lng: o.pickup.lng }, { id: 'd', kind: 'drop', lat: o.dropoff.lat, lng: o.dropoff.lng }]
-    if (dPos && ['accepted', 'arrived', 'ongoing'].includes(status)) m.push({ id: 'v', kind: 'driver', vehicle: o.driver?.vehicle?.type, busy: true, lat: dPos.lat, lng: dPos.lng })
+    if (dPos && ['accepted', 'arrived', 'ongoing', 'payment'].includes(status)) m.push({ id: 'v', kind: 'driver', vehicle: o.driver?.vehicle?.type, busy: true, lat: dPos.lat, lng: dPos.lng })
     return m
   }, [o, dPos, status])
   const trails = useMemo(() => (trail.length > 1 ? [{ id: 'driver', coords: trail }] : undefined), [trail])
@@ -84,9 +93,15 @@ export default function Track() {
     const step = Math.max(1, Math.ceil(trail.length / 30))
     const seen = trail.filter((_, i) => i % step === 0).map(([lat, lng]) => ({ lat, lng }))
     if (dPos && ['accepted', 'arrived'].includes(status)) return [dPos, o.pickup, ...seen]
-    if (dPos && status === 'ongoing') return [dPos, o.dropoff, ...seen]
+    if (dPos && (status === 'ongoing' || status === 'payment')) return [dPos, o.dropoff, ...seen]
     return [o.pickup, o.dropoff]
   }, [o, dPos, status, trail])
+
+  const markPaid = async () => {
+    setBusy(true)
+    try { setO(await api(`/orders/${id}/paid`, { method: 'POST' })) }
+    catch (e) { toast({ title: 'Gagal mengirim konfirmasi', body: e.message, kind: 'error' }) } finally { setBusy(false) }
+  }
 
   const cancel = useCallback(async () => {
     setBusy(true)
@@ -118,7 +133,7 @@ export default function Track() {
         </div>
       )}
 
-      <Sheet>
+      <Sheet className={status === 'payment' ? 'max-h-[88dvh] overflow-y-auto' : ''}>
         <div className="p-5 pt-3">
           {status === 'searching' && (
             <div className="text-center">
@@ -132,14 +147,14 @@ export default function Track() {
             </div>
           )}
 
-          {['accepted', 'arrived', 'ongoing'].includes(status) && d && (
+          {['accepted', 'arrived', 'ongoing', 'payment'].includes(status) && d && (
             <>
               <div className="mb-4 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <h2 className="truncate text-xl font-bold">{COPY[status][0]}</h2>
                   <p className="text-sm text-mute">{COPY[status][1]}</p>
                 </div>
-                {eta && status !== 'arrived' && <div className="shrink-0 rounded-2xl bg-brand-50 px-3.5 py-2 text-center"><p className="font-display text-xl font-extrabold leading-none text-brand">{eta}</p><p className="text-xs font-semibold text-brand">menit</p></div>}
+                {eta && (status === 'accepted' || status === 'ongoing') && <div className="shrink-0 rounded-2xl bg-brand-50 px-3.5 py-2 text-center"><p className="font-display text-xl font-extrabold leading-none text-brand">{eta}</p><p className="text-xs font-semibold text-brand">menit</p></div>}
               </div>
               <div className="mb-4 flex gap-1.5" aria-hidden="true">
                 {[0, 1, 2].map((i) => <span key={i} className={'h-1.5 flex-1 rounded-full ' + (i <= stepIdx ? 'bg-brand' : 'bg-line')} />)}
@@ -156,6 +171,21 @@ export default function Track() {
                 </div>
                 <a href={`tel:${d.phone}`} className="grid h-11 w-11 place-items-center rounded-2xl bg-brand text-white shadow-pop" aria-label={`Telepon ${d.name}`}><Icon name="phone" size={18} /></a>
               </div>
+              {status === 'payment' && (
+                <div className="mt-4 rounded-3xl bg-brand-50 p-4 text-center ring-1 ring-brand/20">
+                  <p className="text-sm font-semibold text-brand">{payee ? `Bayar ke ${payee}` : 'Total yang dibayar'}</p>
+                  <p className="font-display text-3xl font-extrabold">{idr(o.fare)}</p>
+                  <div className="mx-auto mt-3 grid h-56 w-56 place-items-center overflow-hidden rounded-2xl bg-white p-2 ring-1 ring-line">
+                    {qris === null ? <Spinner /> : qris ? <img src={qris} alt={`Kode QRIS untuk membayar ${idr(o.fare)}`} className="h-full w-full object-contain" /> : <p className="px-3 text-sm text-mute">QRIS driver tidak bisa dimuat. Minta driver membayar tunai atau hubungi admin.</p>}
+                  </div>
+                  <p className="mt-3 text-xs text-mute">Scan dengan aplikasi bank atau e-wallet, masukkan nominal {idr(o.fare)}, lalu bayar. Uang masuk langsung ke driver.</p>
+                  {o.paid_at ? (
+                    <p className="mt-3 flex items-center justify-center gap-2 rounded-2xl bg-white py-3 text-sm font-bold text-mint-700"><Icon name="check" size={16} stroke={3} />Menunggu driver mengecek uang masuk</p>
+                  ) : (
+                    <button className="btn-primary mt-3 w-full py-3.5" disabled={busy} onClick={markPaid}>{busy ? <Spinner /> : 'Saya sudah bayar'}</button>
+                  )}
+                </div>
+              )}
             </>
           )}
 
@@ -163,7 +193,7 @@ export default function Track() {
             <div className="text-center">
               <span className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-full bg-mint text-white"><Icon name="check" size={28} stroke={3} /></span>
               <h2 className="text-xl font-bold">Sampai tujuan!</h2>
-              <p className="mt-1 text-sm text-mute">Total {idr(o.fare)} · {o.payment === 'cash' ? 'bayar tunai ke driver' : 'sudah dibayar dari saldo'}</p>
+              <p className="mt-1 text-sm text-mute">Total {idr(o.fare)} · {o.payment === 'cash' ? 'bayar tunai ke driver' : o.payment === 'qris' ? 'dibayar dengan QRIS' : 'sudah dibayar dari saldo'}</p>
               {o.rating ? (
                 <div className="mt-4 flex flex-col items-center gap-2"><Stars value={o.rating} /><p className="text-sm text-mute">Kamu sudah memberi penilaian.</p><button className="btn-primary mt-2 w-full" onClick={() => nav('/app')}>Pesan lagi</button></div>
               ) : (
@@ -189,14 +219,14 @@ export default function Track() {
             </div>
           )}
 
-          {['searching', 'accepted', 'arrived', 'ongoing'].includes(status) && (
+          {['searching', 'accepted', 'arrived', 'ongoing', 'payment'].includes(status) && (
             <div className="mt-4 space-y-3">
               <div className="flex items-start gap-3 rounded-2xl ring-1 ring-line p-3 text-sm">
                 <div className="flex flex-col items-center pt-1"><span className="h-2.5 w-2.5 rounded-full bg-brand" /><span className="my-1 h-5 w-px bg-line" /><span className="h-2.5 w-2.5 rounded-[3px] bg-sun" /></div>
                 <div className="min-w-0 flex-1 space-y-2.5"><p className="truncate font-semibold">{o.pickup.address}</p><p className="truncate font-semibold">{o.dropoff.address}</p></div>
-                <div className="text-right"><p className="font-display font-extrabold">{idr(o.fare)}</p><p className="text-xs text-mute">{o.payment === 'cash' ? 'Tunai' : 'Saldo'} · {fmtKm(o.distance_km)}</p></div>
+                <div className="text-right"><p className="font-display font-extrabold">{idr(o.fare)}</p><p className="text-xs text-mute">{payLabel(o.payment)} · {fmtKm(o.distance_km)}</p></div>
               </div>
-              {status !== 'ongoing' && <button className="btn-danger w-full" onClick={() => setConfirm(true)}>Batalkan pesanan</button>}
+              {['searching', 'accepted', 'arrived'].includes(status) && <button className="btn-danger w-full" onClick={() => setConfirm(true)}>Batalkan pesanan</button>}
             </div>
           )}
         </div>

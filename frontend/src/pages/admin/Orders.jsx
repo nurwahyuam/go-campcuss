@@ -22,6 +22,10 @@ export default function Orders() {
     try { await api(`/admin/orders/${cancel.id}/cancel`, { method: 'POST' }); toast({ title: 'Pesanan dibatalkan', kind: 'success' }); setCancel(null); setSel(null); load() }
     catch (e) { toast({ title: e.message, kind: 'error' }); setCancel(null) }
   }
+  const confirmPay = async () => {
+    try { await api(`/admin/orders/${sel.id}/confirm-payment`, { method: 'POST' }); toast({ title: 'Pembayaran dikonfirmasi, pesanan selesai', kind: 'success' }); setSel(null); load() }
+    catch (e) { toast({ title: e.message, kind: 'error' }) }
+  }
   return (
     <div className="mx-auto max-w-6xl pb-10">
       <PageHead title="Pesanan" sub="Semua pesanan di platform." />
@@ -54,11 +58,12 @@ export default function Orders() {
             <div className="mb-3 flex flex-wrap items-center gap-2"><StatusChip status={sel.status} />
               <span className="text-sm text-mute">{sel.customer?.name} ({sel.customer?.phone}){sel.driver ? ` · ${sel.driver.name} (${sel.driver.phone})` : ''}</span></div>
             <OrderDetail o={sel} role="admin" />
-            {['searching', 'accepted', 'arrived', 'ongoing'].includes(sel.status) && <button className="btn-danger mt-5 w-full" onClick={() => setCancel(sel)}>Batalkan pesanan</button>}
+            {sel.status === 'payment' && <button className="btn-primary mt-5 w-full" onClick={confirmPay}>Pembayaran QRIS sudah masuk, selesaikan pesanan</button>}
+            {['searching', 'accepted', 'arrived', 'ongoing', 'payment'].includes(sel.status) && <button className="btn-danger mt-5 w-full" onClick={() => setCancel(sel)}>Batalkan pesanan</button>}
           </>
         )}
       </Modal>
-      <Confirm open={!!cancel} onClose={() => setCancel(null)} onConfirm={doCancel} danger title="Batalkan pesanan ini?" confirmLabel="Ya, batalkan" text="Pelanggan dan driver akan diberi tahu. Pembayaran saldo dikembalikan otomatis ke customer." />
+      <Confirm open={!!cancel} onClose={() => setCancel(null)} onConfirm={doCancel} danger title="Batalkan pesanan ini?" confirmLabel="Ya, batalkan" text="Pelanggan dan driver akan diberi tahu. Pesanan lama yang dibayar dari saldo dikembalikan otomatis ke customer." />
     </div>
   )
 }
