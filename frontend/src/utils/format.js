@@ -17,9 +17,13 @@ export const STATUS = {
   accepted: { label: 'Driver menuju jemput', cls: 'bg-brand-50 text-brand' },
   arrived: { label: 'Driver tiba', cls: 'bg-brand-50 text-brand' },
   ongoing: { label: 'Dalam perjalanan', cls: 'bg-mint-100 text-mint-700' },
+  payment: { label: 'Menunggu pembayaran', cls: 'bg-sun-100 text-sun-600' },
   completed: { label: 'Selesai', cls: 'bg-mint-100 text-mint-700' },
   cancelled: { label: 'Dibatalkan', cls: 'bg-coral-100 text-coral-700' },
 }
+
+export const PAY_LABEL = { cash: 'Tunai', qris: 'QRIS', wallet: 'Saldo' }
+export const payLabel = (p) => PAY_LABEL[p] || p
 
 export const SERVICE_ICON = { ride: 'bike', car: 'car', send: 'package', titip: 'bag' }
 export const TX_LABEL = {

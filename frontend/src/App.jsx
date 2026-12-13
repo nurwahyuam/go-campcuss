@@ -31,7 +31,6 @@ function Guard({ role, children }) {
 const customerTabs = [
   { to: '/app', icon: 'map', label: 'Pesan', end: true },
   { to: '/app/orders', icon: 'list', label: 'Riwayat' },
-  { to: '/app/wallet', icon: 'wallet', label: 'Saldo' },
   { to: '/app/profile', icon: 'user', label: 'Akun' },
 ]
 const driverTabs = [
@@ -56,7 +55,6 @@ export default function App() {
           <Route index element={<Book />} />
           <Route path="order/:id" element={<Track />} />
           <Route path="orders" element={<History base="/app" />} />
-          <Route path="wallet" element={<Wallet />} />
           <Route path="profile" element={<Profile />} />
         </Route>
 

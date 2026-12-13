@@ -82,7 +82,7 @@ export default function Landing() {
             Dari gerbang ke kelas, <span className="text-brand">tanpa telat.</span>
           </h1>
           <p className="mt-6 max-w-lg text-lg leading-relaxed text-ink-soft">
-            Go Campcuss menghubungkan mahasiswa dengan driver kampus. Pesan dalam hitungan detik, pantau lewat peta, bayar tunai atau pakai saldo.
+            Go Campcuss menghubungkan mahasiswa dengan driver kampus. Pesan dalam hitungan detik, pantau lewat peta, bayar tunai atau scan QRIS saat sampai tujuan.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Link to="/register?role=customer" className="btn-primary px-6 py-3.5">Pesan sekarang</Link>
@@ -120,7 +120,7 @@ export default function Landing() {
           <ol className="space-y-6">
             {[
               ['Tentukan rute', 'Pilih titik jemput dan tujuan dari lokasi kampus atau cari alamat di peta.'],
-              ['Pilih layanan', 'Lihat tarif sebelum memesan, lalu bayar tunai atau dari saldo.'],
+              ['Pilih layanan', 'Lihat tarif sebelum memesan, lalu bayar tunai atau QRIS saat sampai tujuan.'],
               ['Pantau driver', 'Driver terdekat menerima pesananmu dan posisinya bergerak langsung di peta.'],
               ['Beri rating', 'Selesai diantar, nilai driver supaya layanan makin baik.'],
             ].map(([t, d], i) => (
