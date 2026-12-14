@@ -160,6 +160,8 @@ func tp(min int) *time.Time {
 
 func fixture() *domain.DB {
 	st := defaultSettings()
+	st.PayQris = strings.Repeat("q", 30000)
+	st.PayMethods = []domain.PayMethod{{Kind: "bank", Name: "BCA", Number: "1234567890", Holder: "Koperasi Kampus"}, {Kind: "dana", Name: "DANA", Number: "0812-3456-7890", Holder: "Admin"}}
 	return &domain.DB{
 		JWTSecret: "s3cret",
 		Settings:  st,
@@ -167,7 +169,7 @@ func fixture() *domain.DB {
 			"u1": {ID: "u1", Name: "Budi", Email: "budi@x.id", Phone: "0812", Role: domain.RoleCustomer, Status: "active",
 				PassHash: "pbkdf2$1$a$b", Balance: 92000, CreatedAt: ts(0), ActiveOrder: "o2"},
 			"u2": {ID: "u2", Name: "Dewi", Email: "dewi@x.id", Phone: "0813", Role: domain.RoleDriver, Status: "active",
-				PassHash: "pbkdf2$1$c$d", Balance: 57200, CreatedAt: ts(1), Online: true, Lat: -7.44, Lng: 112.71, Heading: 90,
+				PassHash: "pbkdf2$1$c$d", Balance: 57200, Dues: 4200, DueSince: tp(3), CreatedAt: ts(1), Online: true, Lat: -7.44, Lng: 112.71, Heading: 90,
 				LocUpdated: ts(5), RatingSum: 9, RatingCount: 2,
 				QrisImage: "data:image/png;base64," + strings.Repeat("QUJD", 5000), QrisStatus: "approved", // 20 KB: must never be clipped
 				Vehicle: &domain.Vehicle{Type: "motor", Plate: "L 1 AB", Model: "Beat", Color: "Hitam"}},
@@ -186,7 +188,7 @@ func fixture() *domain.DB {
 			{ID: "t2", UserID: "u1", Type: "adjust", Amount: 1000, Balance: 93000, Note: "koreksi", CreatedAt: ts(8)},
 		},
 		Requests: map[string]*domain.WalletRequest{
-			"r1": {ID: "r1", UserID: "u1", Type: "topup", Amount: 50000, Note: "setor", Status: "approved", ResolveNote: "ok", CreatedAt: ts(9), ResolvedAt: tp(10)},
+			"r1": {ID: "r1", UserID: "u1", Type: "topup", Amount: 50000, Note: "setor", Status: "approved", ResolveNote: "ok", CreatedAt: ts(9), ResolvedAt: tp(10), Proof: strings.Repeat("p", 20000)},
 			"r2": {ID: "r2", UserID: "u2", Type: "withdraw", Amount: 20000, Status: "pending", CreatedAt: ts(11)},
 		},
 		Locations: []*domain.Location{
@@ -402,7 +404,12 @@ func TestMySQLMigratesOlderDatabases(t *testing.T) {
 			alters = append(alters, c.query)
 		}
 	}
-	if len(alters) != 3 || !strings.Contains(alters[0], "paid_at") || !strings.Contains(alters[1], "qris_image") || !strings.Contains(alters[2], "qris_status") {
-		t.Fatalf("expected paid_at, qris_image and qris_status migrations, got %v", alters)
+	want := []string{"paid_at", "qris_image", "qris_status", "dues", "due_since", "proof", "pay_methods", "pay_qris"}
+	ok := len(alters) == len(want)
+	for i := 0; ok && i < len(want); i++ {
+		ok = strings.Contains(alters[i], want[i])
+	}
+	if !ok {
+		t.Fatalf("expected migrations %v, got %v", want, alters)
 	}
 }

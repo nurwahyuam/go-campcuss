@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"gocampcuss/internal/config"
 	"gocampcuss/internal/httpapi"
@@ -17,6 +18,7 @@ import (
 type env struct {
 	t   *testing.T
 	url string
+	api *httpapi.Server
 }
 
 func newEnv(t *testing.T) *env {
@@ -34,7 +36,7 @@ func newEnv(t *testing.T) *env {
 	api.Seed()
 	ts := httptest.NewServer(api.Handler())
 	t.Cleanup(func() { ts.Close(); st.Close() })
-	return &env{t: t, url: ts.URL}
+	return &env{t: t, url: ts.URL, api: api}
 }
 
 // call performs a JSON request and decodes the response into out (if non-nil). It returns the status code.
@@ -73,13 +75,14 @@ func (e *env) login(email, pw string) string {
 	return r.Token
 }
 
-func (e *env) balance(tok string) int64 {
+// dues returns the driver's current fee debt (tanggungan).
+func (e *env) dues(tok string) int64 {
 	e.t.Helper()
 	var w struct {
-		Balance int64 `json:"balance"`
+		Dues int64 `json:"dues"`
 	}
 	e.call("GET", "/wallet", tok, nil, &w)
-	return w.Balance
+	return w.Dues
 }
 
 var (
@@ -250,7 +253,7 @@ func TestWalletIsNoLongerAPaymentMethod(t *testing.T) {
 	}
 }
 
-// QRIS lifecycle: the customer pays the driver's own QRIS at the destination; like cash, the platform fee comes from the driver wallet.
+// QRIS lifecycle: the customer pays the driver's own QRIS at the destination; like cash, the platform fee becomes driver dues.
 func TestOrderLifecycleQRIS(t *testing.T) {
 	e := newEnv(t)
 	cust := e.login("budi@campcuss.id", "Demo#12345")
@@ -259,7 +262,7 @@ func TestOrderLifecycleQRIS(t *testing.T) {
 	did := e.driverID(t, drv)
 	e.enableQris(t, drv, adm, did)
 	e.call("POST", "/driver/status", drv, map[string]any{"online": true, "lat": -7.4470, "lng": 112.7189}, nil)
-	custStart, drvStart := e.balance(cust), e.balance(drv)
+	drvStart := e.dues(drv)
 
 	var o struct {
 		ID, Status string
@@ -304,17 +307,14 @@ func TestOrderLifecycleQRIS(t *testing.T) {
 	if c := e.call("POST", "/orders/"+o.ID+"/paid", cust, nil, nil); c != 200 {
 		t.Fatalf("customer marks paid: %d", c)
 	}
-	if got := e.balance(drv); got != drvStart {
+	if got := e.dues(drv); got != drvStart {
 		t.Fatalf("no money may move before completion: %d -> %d", drvStart, got)
 	}
 	if c := e.call("POST", "/orders/"+o.ID+"/status", drv, map[string]string{"status": "completed"}, nil); c != 200 {
 		t.Fatalf("complete: %d", c)
 	}
-	if got := e.balance(drv); got != drvStart-o.Fee {
-		t.Fatalf("platform fee: %d -> %d, want -%d", drvStart, got, o.Fee)
-	}
-	if got := e.balance(cust); got != custStart {
-		t.Fatalf("customer wallet must be untouched: %d -> %d", custStart, got)
+	if got := e.dues(drv); got != drvStart+o.Fee {
+		t.Fatalf("platform fee must become dues: %d -> %d, want +%d", drvStart, got, o.Fee)
 	}
 	if c := e.call("GET", "/qris", cust, nil, nil); c != 404 {
 		t.Fatalf("QRIS must be hidden again after completion: %d", c)
@@ -345,7 +345,7 @@ func TestAdminConfirmsQRISPayment(t *testing.T) {
 	adm := e.login("admin@test.id", "Admin#12345")
 	e.enableQris(t, drv, adm, e.driverID(t, drv))
 	e.call("POST", "/driver/status", drv, map[string]any{"online": true, "lat": -7.4470, "lng": 112.7189}, nil)
-	drvStart := e.balance(drv)
+	drvStart := e.dues(drv)
 	id, fee := e.toPayment(t, cust, drv)
 
 	if c := e.call("POST", "/admin/orders/"+id+"/confirm-payment", cust, nil, nil); c != 403 {
@@ -354,8 +354,8 @@ func TestAdminConfirmsQRISPayment(t *testing.T) {
 	if c := e.call("POST", "/admin/orders/"+id+"/confirm-payment", adm, nil, nil); c != 200 {
 		t.Fatalf("admin confirm: %d", c)
 	}
-	if got := e.balance(drv); got != drvStart-fee {
-		t.Fatalf("platform fee: %d -> %d, want -%d", drvStart, got, fee)
+	if got := e.dues(drv); got != drvStart+fee {
+		t.Fatalf("platform fee must become dues: %d -> %d, want +%d", drvStart, got, fee)
 	}
 	if c := e.call("POST", "/admin/orders/"+id+"/confirm-payment", adm, nil, nil); c != 409 {
 		t.Fatalf("confirming twice: got %d want 409", c)
@@ -369,12 +369,12 @@ func TestAdminConfirmsQRISPayment(t *testing.T) {
 	}
 }
 
-func TestCashOrderDeductsFeeFromDriver(t *testing.T) {
+func TestCashOrderAddsFeeToDriverDues(t *testing.T) {
 	e := newEnv(t)
 	cust := e.login("budi@campcuss.id", "Demo#12345")
 	drv := e.login("dewi@campcuss.id", "Demo#12345")
 	e.call("POST", "/driver/status", drv, map[string]any{"online": true, "lat": -7.4470, "lng": 112.7189}, nil)
-	custStart, drvStart := e.balance(cust), e.balance(drv)
+	drvStart := e.dues(drv)
 
 	var o struct {
 		ID  string
@@ -385,41 +385,154 @@ func TestCashOrderDeductsFeeFromDriver(t *testing.T) {
 	for _, st := range []string{"arrived", "ongoing", "completed"} {
 		e.call("POST", "/orders/"+o.ID+"/status", drv, map[string]string{"status": st}, nil)
 	}
-	if got := e.balance(cust); got != custStart {
-		t.Fatalf("cash order must not touch customer wallet: %d -> %d", custStart, got)
-	}
-	if got := e.balance(drv); got != drvStart-o.Fee {
-		t.Fatalf("driver should pay fee %d: %d -> %d", o.Fee, drvStart, got)
+	if got := e.dues(drv); got != drvStart+o.Fee {
+		t.Fatalf("driver should owe fee %d: %d -> %d", o.Fee, drvStart, got)
 	}
 }
 
-func TestTopupRequestFlow(t *testing.T) {
+func completeCash(e *env, cust, drv string) int64 {
+	var o struct {
+		ID  string
+		Fee int64
+	}
+	if c := e.call("POST", "/orders", cust, orderBody("cash"), &o); c != 201 {
+		e.t.Fatalf("create: %d", c)
+	}
+	if c := e.call("POST", "/orders/"+o.ID+"/accept", drv, nil, nil); c != 200 {
+		e.t.Fatalf("accept: %d", c)
+	}
+	for _, st := range []string{"arrived", "ongoing", "completed"} {
+		e.call("POST", "/orders/"+o.ID+"/status", drv, map[string]string{"status": st}, nil)
+	}
+	return o.Fee
+}
+
+func TestPayDuesFlow(t *testing.T) {
 	e := newEnv(t)
 	cust := e.login("budi@campcuss.id", "Demo#12345")
+	drv := e.login("dewi@campcuss.id", "Demo#12345")
 	adm := e.login("admin@test.id", "Admin#12345")
-	start := e.balance(cust)
+	e.call("POST", "/driver/status", drv, map[string]any{"online": true, "lat": -7.4470, "lng": 112.7189}, nil)
 
-	if c := e.call("POST", "/wallet/topup", cust, map[string]any{"amount": 500}, nil); c != 400 {
-		t.Fatalf("below minimum: got %d want 400", c)
+	if c := e.call("POST", "/wallet/pay-dues", drv, map[string]any{"amount": 1000, "proof": tinyPNG}, nil); c != 409 {
+		t.Fatalf("paying with no dues: got %d want 409", c)
+	}
+	fee := completeCash(e, cust, drv)
+	var w struct {
+		Dues    int64
+		DueAt   string `json:"due_at"`
+		Overdue bool
+	}
+	e.call("GET", "/wallet", drv, nil, &w)
+	if w.Dues != fee || w.DueAt == "" || w.Overdue {
+		t.Fatalf("after one order: %+v want dues %d with a deadline", w, fee)
+	}
+	for _, amt := range []int64{fee + 1, fee - 1, 1} {
+		if c := e.call("POST", "/wallet/pay-dues", drv, map[string]any{"amount": amt, "proof": tinyPNG}, nil); c != 400 {
+			t.Fatalf("paying %d of %d owed (must be exact, no instalments): got %d want 400", amt, fee, c)
+		}
+	}
+	if c := e.call("POST", "/wallet/pay-dues", cust, map[string]any{"amount": fee, "proof": tinyPNG}, nil); c != 403 {
+		t.Fatalf("customer paying dues: got %d want 403", c)
 	}
 	var rq struct{ ID string }
-	if c := e.call("POST", "/wallet/topup", cust, map[string]any{"amount": 50000, "note": "setor tunai"}, &rq); c != 201 {
-		t.Fatalf("topup request: %d", c)
+	if c := e.call("POST", "/wallet/pay-dues", drv, map[string]any{"amount": fee, "note": "setor di loket", "proof": tinyPNG}, &rq); c != 201 {
+		t.Fatalf("pay dues: %d", c)
 	}
-	if e.balance(cust) != start {
-		t.Fatal("balance must not change before approval")
+	if e.dues(drv) != fee {
+		t.Fatal("dues must not change before approval")
 	}
-	if c := e.call("POST", "/admin/requests/"+rq.ID+"/approve", cust, nil, nil); c != 403 {
-		t.Fatalf("customer approving own top up: got %d want 403", c)
+	if c := e.call("POST", "/wallet/pay-dues", drv, map[string]any{"amount": fee, "proof": tinyPNG}, nil); c != 409 {
+		t.Fatalf("paying the same dues twice while pending: got %d want 409", c)
+	}
+	if c := e.call("POST", "/wallet/pay-dues", drv, map[string]any{"amount": fee}, nil); c != 400 {
+		t.Fatalf("pay-dues without proof: got %d want 400", c)
+	}
+	if c := e.call("POST", "/admin/requests/"+rq.ID+"/approve", drv, nil, nil); c != 403 {
+		t.Fatalf("driver approving own payment: got %d want 403", c)
 	}
 	if c := e.call("POST", "/admin/requests/"+rq.ID+"/approve", adm, nil, nil); c != 200 {
 		t.Fatalf("approve: %d", c)
 	}
-	if got := e.balance(cust); got != start+50000 {
-		t.Fatalf("after approval: %d want %d", got, start+50000)
+	w.DueAt = "" // JSON null leaves the old value in place
+	e.call("GET", "/wallet", drv, nil, &w)
+	if w.Dues != 0 || w.DueAt != "" {
+		t.Fatalf("after approval: %+v want zero dues and no deadline", w)
 	}
 	if c := e.call("POST", "/admin/requests/"+rq.ID+"/approve", adm, nil, nil); c != 409 {
 		t.Fatalf("approve twice: got %d want 409", c)
+	}
+}
+
+func TestTopupAndWithdrawAreGone(t *testing.T) {
+	e := newEnv(t)
+	drv := e.login("dewi@campcuss.id", "Demo#12345")
+	for _, p := range []string{"/wallet/topup", "/wallet/withdraw"} {
+		if c := e.call("POST", p, drv, map[string]any{"amount": 50000}, nil); c != 404 && c != 405 {
+			t.Fatalf("%s must be gone, got %d", p, c)
+		}
+	}
+}
+
+func TestOverdueDuesBlockNewOrders(t *testing.T) {
+	e := newEnv(t)
+	cust := e.login("budi@campcuss.id", "Demo#12345")
+	drv := e.login("dewi@campcuss.id", "Demo#12345")
+	adm := e.login("admin@test.id", "Admin#12345")
+	e.call("POST", "/driver/status", drv, map[string]any{"online": true, "lat": -7.4470, "lng": 112.7189}, nil)
+	completeCash(e, cust, drv)
+
+	// 29 days: still fine
+	e.api.BackdateDues("dewi@campcuss.id", 29)
+	var o struct{ ID string }
+	e.call("POST", "/orders", cust, orderBody("cash"), &o)
+	if c := e.call("POST", "/orders/"+o.ID+"/accept", drv, nil, nil); c != 200 {
+		t.Fatalf("accept inside the grace period: %d", c)
+	}
+	e.call("POST", "/orders/"+o.ID+"/cancel", cust, map[string]string{}, nil)
+
+	// 31 days: blocked
+	e.api.BackdateDues("dewi@campcuss.id", 31)
+	var w struct{ Overdue bool }
+	e.call("GET", "/wallet", drv, nil, &w)
+	if !w.Overdue {
+		t.Fatal("wallet should report overdue")
+	}
+	e.call("POST", "/orders", cust, orderBody("cash"), &o)
+	if c := e.call("POST", "/orders/"+o.ID+"/accept", drv, nil, nil); c != 402 {
+		t.Fatalf("overdue driver accepting: got %d want 402", c)
+	}
+	// paying the debt unblocks
+	var d struct{ Dues int64 }
+	e.call("GET", "/wallet", drv, nil, &d)
+	var rq struct{ ID string }
+	e.call("POST", "/wallet/pay-dues", drv, map[string]any{"amount": d.Dues, "proof": tinyPNG}, &rq)
+	e.call("POST", "/admin/requests/"+rq.ID+"/approve", adm, nil, nil)
+	if c := e.call("POST", "/orders/"+o.ID+"/accept", drv, nil, nil); c != 200 {
+		t.Fatalf("accept after paying: %d", c)
+	}
+}
+
+func TestAdminAdjustsDues(t *testing.T) {
+	e := newEnv(t)
+	cust := e.login("budi@campcuss.id", "Demo#12345")
+	drv := e.login("dewi@campcuss.id", "Demo#12345")
+	adm := e.login("admin@test.id", "Admin#12345")
+	var me struct{ ID string }
+	e.call("GET", "/me", drv, nil, &me)
+	var cme struct{ ID string }
+	e.call("GET", "/me", cust, nil, &cme)
+	if c := e.call("POST", "/admin/users/"+cme.ID+"/adjust", adm, map[string]any{"amount": 1000}, nil); c != 404 {
+		t.Fatalf("adjusting a customer: got %d want 404", c)
+	}
+	if c := e.call("POST", "/admin/users/"+me.ID+"/adjust", adm, map[string]any{"amount": -500}, nil); c != 400 {
+		t.Fatalf("dues below zero: got %d want 400", c)
+	}
+	if c := e.call("POST", "/admin/users/"+me.ID+"/adjust", adm, map[string]any{"amount": 3000, "note": "denda"}, nil); c != 200 {
+		t.Fatalf("adjust: %d", c)
+	}
+	if e.dues(drv) != 3000 {
+		t.Fatalf("dues after adjust: %d", e.dues(drv))
 	}
 }
 
@@ -496,5 +609,144 @@ func TestDriverTrailIsRecordedAndServed(t *testing.T) {
 	other := e.login("rahmat@campcuss.id", "Demo#12345")
 	if c := e.call("GET", "/orders/"+o.ID, other, nil, nil); c != 404 {
 		t.Fatalf("foreign order: %d", c)
+	}
+}
+
+func TestPayInfoAndProof(t *testing.T) {
+	e := newEnv(t)
+	cust := e.login("budi@campcuss.id", "Demo#12345")
+	drv := e.login("dewi@campcuss.id", "Demo#12345")
+	adm := e.login("admin@test.id", "Admin#12345")
+	e.call("POST", "/driver/status", drv, map[string]any{"online": true, "lat": -7.4470, "lng": 112.7189}, nil)
+
+	good := map[string]any{"qris": tinyPNG, "methods": []map[string]string{
+		{"kind": "bank", "name": "BCA", "number": "1234567890", "holder": "Koperasi Kampus"},
+		{"kind": "dana", "name": "DANA", "number": "0812-3456-7890", "holder": "Admin"},
+	}}
+	if c := e.call("PUT", "/admin/pay-info", drv, good, nil); c != 403 {
+		t.Fatalf("driver editing pay info: got %d want 403", c)
+	}
+	bad := []map[string]any{
+		{"methods": []map[string]string{{"kind": "crypto", "name": "X", "number": "123"}}},
+		{"methods": []map[string]string{{"kind": "bank", "name": "", "number": "123"}}},
+		{"methods": []map[string]string{{"kind": "bank", "name": "BCA", "number": "abc"}}},
+		{"qris": "data:image/png;base64,AAAA"},
+	}
+	for i, b := range bad {
+		if c := e.call("PUT", "/admin/pay-info", adm, b, nil); c != 400 {
+			t.Fatalf("bad pay info #%d: got %d want 400", i, c)
+		}
+	}
+	if c := e.call("PUT", "/admin/pay-info", adm, good, nil); c != 200 {
+		t.Fatalf("save pay info: %d", c)
+	}
+	var info struct {
+		Methods []struct{ Name, Number string }
+		Qris    string
+	}
+	if c := e.call("GET", "/wallet/pay-info", drv, nil, &info); c != 200 || len(info.Methods) != 2 || info.Qris != tinyPNG {
+		t.Fatalf("driver pay info: %d %+v", c, info)
+	}
+	if c := e.call("GET", "/wallet/pay-info", cust, nil, nil); c != 403 {
+		t.Fatalf("customer reading pay info: got %d want 403", c)
+	}
+	// saving general settings must not wipe the payment accounts
+	var st struct {
+		Settings map[string]any `json:"settings"`
+	}
+	e.call("GET", "/admin/settings", adm, nil, &st)
+	if c := e.call("PUT", "/admin/settings", adm, st.Settings, nil); c != 200 {
+		t.Fatalf("save settings: %d", c)
+	}
+	info.Methods = nil
+	e.call("GET", "/wallet/pay-info", drv, nil, &info)
+	if len(info.Methods) != 2 {
+		t.Fatal("settings save wiped payment accounts")
+	}
+	var cfg map[string]any
+	e.call("GET", "/config", "", nil, &cfg)
+	if _, leak := cfg["pay_qris"]; leak || cfg["pay_methods"] != nil {
+		t.Fatal("public config leaks payment info")
+	}
+
+	// proof is kept out of lists but admin can fetch it
+	completeCash(e, cust, drv)
+	var rq struct {
+		ID       string
+		HasProof bool `json:"has_proof"`
+		Proof    string
+	}
+	if c := e.call("POST", "/wallet/pay-dues", drv, map[string]any{"amount": e.dues(drv), "proof": tinyPNG}, &rq); c != 201 || rq.Proof != "" {
+		t.Fatalf("pay-dues: %d proof echoed=%q", c, rq.Proof)
+	}
+	var list []struct {
+		ID       string
+		HasProof bool `json:"has_proof"`
+		Proof    string
+	}
+	e.call("GET", "/admin/requests?status=pending", adm, nil, &list)
+	if len(list) != 1 || !list[0].HasProof || list[0].Proof != "" {
+		t.Fatalf("admin list must flag proof without embedding it: %+v", list)
+	}
+	var pr struct{ Image string }
+	if c := e.call("GET", "/admin/requests/"+rq.ID+"/proof", adm, nil, &pr); c != 200 || pr.Image != tinyPNG {
+		t.Fatalf("admin proof: %d", c)
+	}
+	if c := e.call("GET", "/admin/requests/"+rq.ID+"/proof", drv, nil, nil); c != 403 {
+		t.Fatalf("driver reading proof: got %d want 403", c)
+	}
+	var mine struct{ Requests []struct{ Proof string } }
+	e.call("GET", "/wallet", drv, nil, &mine)
+	if len(mine.Requests) != 1 || mine.Requests[0].Proof != "" {
+		t.Fatal("driver wallet must not embed proof")
+	}
+}
+
+// A driver standing exactly on the pickup point has distance 0; the field must still be sent (the UI formats it).
+func TestOfferAtExactPickupSendsZeroDistance(t *testing.T) {
+	e := newEnv(t)
+	cust := e.login("budi@campcuss.id", "Demo#12345")
+	drv := e.login("dewi@campcuss.id", "Demo#12345")
+	e.call("POST", "/driver/status", drv, map[string]any{"online": true, "lat": -7.4478, "lng": 112.7183}, nil)
+	var o struct{ ID string }
+	if c := e.call("POST", "/orders", cust, orderBody("cash"), &o); c != 201 {
+		t.Fatalf("create: %d", c)
+	}
+	var list []map[string]any
+	e.call("GET", "/driver/available", drv, nil, &list)
+	if len(list) != 1 {
+		t.Fatalf("offers: %d", len(list))
+	}
+	if v, ok := list[0]["pickup_distance_km"]; !ok || v.(float64) != 0 {
+		t.Fatalf("pickup_distance_km must be present and 0, got %v (present=%v)", v, ok)
+	}
+}
+
+// Fees earned while a payment awaits approval stay owed, with a fresh deadline that starts at the request.
+func TestDuesAccruedWhilePendingKeepOwedAndRestartClock(t *testing.T) {
+	e := newEnv(t)
+	cust := e.login("budi@campcuss.id", "Demo#12345")
+	drv := e.login("dewi@campcuss.id", "Demo#12345")
+	adm := e.login("admin@test.id", "Admin#12345")
+	e.call("POST", "/driver/status", drv, map[string]any{"online": true, "lat": -7.4470, "lng": 112.7189}, nil)
+	fee := completeCash(e, cust, drv)
+	e.api.BackdateDues("dewi@campcuss.id", 20)
+	var rq struct{ ID string }
+	if c := e.call("POST", "/wallet/pay-dues", drv, map[string]any{"amount": fee, "proof": tinyPNG}, &rq); c != 201 {
+		t.Fatalf("pay: %d", c)
+	}
+	completeCash(e, cust, drv) // a new fee arrives before the admin looks
+	e.call("POST", "/admin/requests/"+rq.ID+"/approve", adm, nil, nil)
+	var w struct {
+		Dues  int64
+		DueAt string `json:"due_at"`
+	}
+	e.call("GET", "/wallet", drv, nil, &w)
+	if w.Dues != fee || w.DueAt == "" {
+		t.Fatalf("after approval: %+v want dues %d with a deadline", w, fee)
+	}
+	due, _ := time.Parse(time.RFC3339Nano, w.DueAt)
+	if days := time.Until(due).Hours() / 24; days < 29 {
+		t.Fatalf("leftover debt must get a fresh 30 days, has %.1f", days)
 	}
 }

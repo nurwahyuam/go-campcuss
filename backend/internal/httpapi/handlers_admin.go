@@ -66,7 +66,17 @@ func (a *Server) handleAdminStats(w http.ResponseWriter, r *http.Request) {
 			pendingReq++
 		}
 	}
+	duesTotal, overdueDrivers := int64(0), 0
+	for _, u := range a.s.DB.Users {
+		if u.Role == domain.RoleDriver {
+			duesTotal += u.Dues
+			if u.Overdue(time.Now()) {
+				overdueDrivers++
+			}
+		}
+	}
 	writeJSON(w, 200, map[string]any{
+		"dues_total": duesTotal, "overdue_drivers": overdueDrivers,
 		"customers": customers, "drivers": drivers, "drivers_online": online, "pending_drivers": pendingDrivers,
 		"active_orders": activeOrders, "today_orders": todayOrders, "completed_today": completedToday,
 		"cancelled_today": cancelledToday, "gmv_today": gmvToday, "fee_today": feeToday,
@@ -166,19 +176,20 @@ func (a *Server) handleAdminAdjust(w http.ResponseWriter, r *http.Request) {
 	a.s.Mu.Lock()
 	defer a.s.Mu.Unlock()
 	u := a.s.DB.Users[r.PathValue("id")]
-	if u == nil || u.Role == domain.RoleAdmin {
-		writeErr(w, 404, "Pengguna tidak ditemukan")
+	if u == nil || u.Role != domain.RoleDriver {
+		writeErr(w, 404, "Driver tidak ditemukan")
 		return
 	}
-	if u.Balance+q.Amount < 0 && q.Amount < 0 {
-		writeErr(w, 400, "Saldo tidak boleh negatif")
+	if u.Dues+q.Amount < 0 {
+		writeErr(w, 400, "Tanggungan tidak boleh negatif")
 		return
 	}
 	note := strings.TrimSpace(q.Note)
 	if note == "" {
 		note = "Penyesuaian oleh admin"
 	}
-	a.creditLocked(u, q.Amount, "adjust", "", note)
+	// positive adds to the driver's debt, negative reduces it
+	a.duesLocked(u, q.Amount, "adjust", "", note)
 	a.s.MarkDirty()
 	writeJSON(w, 200, u.Public())
 }
@@ -231,7 +242,7 @@ func (a *Server) handleAdminRequests(w http.ResponseWriter, r *http.Request) {
 		if status != "" && rq.Status != status {
 			continue
 		}
-		v := domain.WalletRequestView{WalletRequest: rq}
+		v := domain.WalletRequestView{WalletRequest: rq.Public()}
 		if u := a.s.DB.Users[rq.UserID]; u != nil {
 			v.UserName, v.UserRole, v.UserPhone = u.Name, u.Role, u.Phone
 		}
@@ -263,9 +274,23 @@ func (a *Server) handleAdminResolve(w http.ResponseWriter, r *http.Request) {
 	u := a.s.DB.Users[rq.UserID]
 	now := time.Now()
 	if action == "approve" {
-		if rq.Type == "topup" {
+		switch rq.Type {
+		case "dues":
+			paid := rq.Amount
+			if paid > u.Dues {
+				paid = u.Dues // the debt was already reduced some other way
+			}
+			if paid > 0 {
+				a.duesLocked(u, -paid, "dues_payment", "", "Pembayaran tanggungan disetujui admin")
+				if u.Dues > 0 {
+					// what is left was incurred after the driver sent this payment, so its 30 days start from then
+					t := rq.CreatedAt
+					u.DueSince = &t
+				}
+			}
+		case "topup":
 			a.creditLocked(u, rq.Amount, "topup", "", "Top up disetujui admin")
-		} else {
+		default:
 			if u.Balance < rq.Amount {
 				writeErr(w, 400, "Saldo pengguna tidak cukup untuk penarikan ini")
 				return
@@ -285,7 +310,7 @@ func (a *Server) handleAdminResolve(w http.ResponseWriter, r *http.Request) {
 	if rq.Status == "rejected" {
 		kind = "error"
 	}
-	label := map[string]string{"topup": "Top up", "withdraw": "Penarikan"}[rq.Type]
+	label := map[string]string{"dues": "Pembayaran tanggungan", "topup": "Top up", "withdraw": "Penarikan"}[rq.Type]
 	res := map[string]string{"approved": "disetujui", "rejected": "ditolak"}[rq.Status]
 	a.notifyLocked(u.ID, label+" "+res, "Rp"+fmtIDR(rq.Amount), kind)
 	a.s.MarkDirty()
@@ -331,6 +356,7 @@ func (a *Server) handleAdminPutSettings(w http.ResponseWriter, r *http.Request) 
 		seen[s.Key] = true
 	}
 	a.s.Mu.Lock()
+	q.PayQris, q.PayMethods = a.s.DB.Settings.PayQris, a.s.DB.Settings.PayMethods // edited separately via /admin/pay-info
 	a.s.DB.Settings = q
 	a.s.MarkDirty()
 	a.s.Mu.Unlock()

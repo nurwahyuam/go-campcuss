@@ -8,7 +8,7 @@ Error selalu berbentuk `{"error": "pesan"}` dengan status HTTP yang sesuai (400,
 | Method | Path | Keterangan |
 |---|---|---|
 | GET | `/health` | Cek kesehatan |
-| GET | `/config` | Nama kampus, pusat peta, layanan aktif, lokasi kampus, minimal top up/tarik |
+| GET | `/config` | Nama kampus, pusat peta, layanan aktif, lokasi kampus, minimal sekali bayar tanggungan, `fee_pct` |
 | POST | `/auth/register` | `{name,email,phone,password,role,vehicle?}`; role `customer` atau `driver`. Driver berstatus `pending` sampai disetujui admin |
 | POST | `/auth/login` | `{email,password}` → `{token,user}` |
 
@@ -26,8 +26,9 @@ Error selalu berbentuk `{"error": "pesan"}` dengan status HTTP yang sesuai (400,
 | Method | Path | Keterangan |
 |---|---|---|
 | GET | `/orders` | Riwayat (100 terakhir) |
-| GET | `/wallet` | Saldo, 50 transaksi terakhir, permintaan top up/tarik |
-| POST | `/wallet/topup` | `{amount,note}` → permintaan menunggu admin |
+| GET | `/wallet` | Driver: `{dues,due_at,overdue,due_days,pending,transactions,requests}`. Tanggungan biaya layanan dan 50 catatan terakhir |
+| GET | `/wallet/pay-info` | Driver: tujuan pembayaran dari admin `{methods:[{kind,name,number,holder}],qris,instructions}` |
+| POST | `/wallet/pay-dues` | Driver: `{amount,note,proof}` → permintaan bayar tanggungan menunggu admin. `amount` harus sama dengan seluruh tanggungan (lunas sekaligus, tidak bisa dicicil). `proof` = bukti transfer (data URL PNG/JPEG/WebP, maks 300 KB) wajib. 400 jika bukti tidak valid atau nominal tidak sama dengan tanggungan, 409 jika tidak ada tanggungan atau masih ada pembayaran menunggu persetujuan |
 | POST | `/orders/{id}/cancel` | `{reason}`; tidak bisa saat `ongoing` atau `payment` |
 | GET | `/qris` | Driver: `{image,status}` QRIS miliknya. Customer: QRIS driver pesanannya `{image,driver_name}`, hanya saat status `payment`. Selain itu 404 |
 
@@ -50,9 +51,8 @@ Error selalu berbentuk `{"error": "pesan"}` dengan status HTTP yang sesuai (400,
 | POST | `/driver/location` | `{lat,lng,heading}` → 204 |
 | GET | `/driver/available` | Order `searching` di radius dan sesuai kendaraan |
 | GET | `/driver/stats` | Pendapatan hari ini, total, 7 hari, rating |
-| POST | `/orders/{id}/accept` | Terima order. 409 jika sudah diambil; 402 jika saldo kurang untuk biaya order tunai |
+| POST | `/orders/{id}/accept` | Terima order. 409 jika sudah diambil; 402 jika tanggungan driver sudah lewat jatuh tempo |
 | POST | `/orders/{id}/status` | `{status}`: `arrived` → `ongoing` → `completed` (urutan dipaksa server). Pesanan QRIS: `ongoing` → `payment` (sampai tujuan) → `completed`, lalu driver menyelesaikan setelah uang terlihat masuk (`/paid` dari customer hanya informasi) |
-| POST | `/wallet/withdraw` | `{amount,note}` |
 
 ## Admin
 
@@ -62,15 +62,17 @@ Error selalu berbentuk `{"error": "pesan"}` dengan status HTTP yang sesuai (400,
 | GET | `/admin/live` | Driver online dan pesanan aktif |
 | GET | `/admin/users?role=&q=` | Daftar pengguna |
 | PATCH | `/admin/users/{id}` | `{status: active\|suspended}` (menyetujui driver = `active`) |
-| POST | `/admin/users/{id}/adjust` | `{amount,note}` (negatif untuk mengurangi) |
+| POST | `/admin/users/{id}/adjust` | Hanya driver: `{amount,note}` menambah (positif) atau mengurangi (negatif) tanggungan, tidak boleh di bawah 0 |
 | GET | `/admin/orders?status=` | Semua pesanan (`active`, `completed`, `cancelled`) |
 | POST | `/admin/orders/{id}/cancel` | Batalkan pesanan aktif |
 | POST | `/admin/orders/{id}/confirm-payment` | Selesaikan pesanan berstatus `payment` setelah uang QRIS terlihat masuk (tanpa menunggu customer atau driver) |
 | PUT / DELETE | `/driver/qris` | Driver unggah / hapus QRIS sendiri: `{image}` data URL PNG, JPEG, atau WebP, maksimal 300 KB. Status jadi `pending` sampai disetujui admin. 409 bila ada pesanan QRIS aktif |
 | GET / POST | `/admin/users/{id}/qris` | Admin lihat gambar QRIS driver, atau `{approve:bool}` untuk menyetujui / menolak. `GET /config` memuat `qris_available` (ada driver aktif ber-QRIS disetujui) |
-| GET | `/admin/requests?status=` | Permintaan top up/tarik |
+| PUT | `/admin/pay-info` | `{qris,methods}`: QRIS admin (opsional) dan maksimal 10 rekening bank / e-wallet (`kind`: bank, ovo, dana, shopeepay, gopay, other) |
+| GET | `/admin/requests/{id}/proof` | `{image}` bukti transfer sebuah permintaan. Daftar permintaan hanya memuat `has_proof` |
+| GET | `/admin/requests?status=` | Pembayaran tanggungan dari driver (`type: dues`) |
 | POST | `/admin/requests/{id}/approve` · `/reject` | `{note}` |
-| GET / PUT | `/admin/settings` | Tarif, biaya platform, radius, batas waktu, instruksi top up |
+| GET / PUT | `/admin/settings` | Tarif, biaya platform, radius, batas waktu, instruksi bayar tanggungan |
 | POST / PUT / DELETE | `/admin/locations[/{id}]` | Kelola lokasi kampus |
 
 ## Event realtime (SSE)
@@ -85,6 +87,6 @@ Setiap pesan: `data: {"type": "...", "data": ...}`.
 | `order_gone` | semua driver | `{id}` order sudah diambil/dibatalkan |
 | `driver_loc` | customer pesanan aktif | `{order_id,lat,lng,heading}` |
 | `driver_loc_admin` | admin | `{id,lat,lng,heading}` |
-| `wallet` | pemilik saldo | `{balance}` |
+| `wallet` | driver | `{dues,due_at,overdue}` |
 | `notify` | pengguna tertentu | `{title,body,kind}` untuk toast |
 | `admin_refresh` | admin | topik yang perlu dimuat ulang |

@@ -55,6 +55,25 @@ func (a *Server) creditLocked(u *domain.User, amount int64, typ, orderID, note s
 	a.hub.ToUsers(realtime.Event{Type: "wallet", Data: map[string]any{"balance": u.Balance}}, u.ID)
 }
 
+// duesLocked changes a driver's fee debt (positive adds, negative pays down) and records it in the ledger.
+// The deadline clock starts with the first unpaid fee and resets once the debt is fully paid.
+func (a *Server) duesLocked(u *domain.User, delta int64, typ, orderID, note string) {
+	now := time.Now()
+	if u.Dues <= 0 && delta > 0 {
+		u.DueSince = &now
+	}
+	u.Dues += delta
+	if u.Dues <= 0 {
+		u.Dues, u.DueSince = 0, nil
+	}
+	a.s.DB.Txs = append(a.s.DB.Txs, &domain.Transaction{
+		ID: store.NewID(), UserID: u.ID, Type: typ, Amount: delta, Balance: u.Dues,
+		OrderID: orderID, Note: note, CreatedAt: now,
+	})
+	a.hub.ToUsers(realtime.Event{Type: "wallet", Data: map[string]any{
+		"dues": u.Dues, "due_at": u.DueAt(), "overdue": u.Overdue(now)}}, u.ID)
+}
+
 func (a *Server) notifyLocked(userID, title, body, kind string) {
 	a.hub.ToUsers(realtime.Event{Type: "notify", Data: map[string]string{"title": title, "body": body, "kind": kind}}, userID)
 }
@@ -105,6 +124,9 @@ func (a *Server) eligibleLocked(o *domain.Order) []*domain.User {
 		if u.Vehicle.Type != sc.Vehicle || time.Since(u.LocUpdated) > 10*time.Minute {
 			continue
 		}
+		if u.Overdue(time.Now()) {
+			continue // fee debt past its deadline: no new orders until paid
+		}
 		if o.Payment == "qris" && u.QrisStatus != "approved" {
 			continue // only drivers with an approved QRIS can take a QRIS order
 		}
@@ -118,13 +140,14 @@ func (a *Server) eligibleLocked(o *domain.Order) []*domain.User {
 func (a *Server) broadcastNewOrderLocked(o *domain.Order) {
 	for _, d := range a.eligibleLocked(o) {
 		v := a.viewOrderLocked(o, domain.RoleDriver)
-		v.PickupDistanceKm = geo.RoundTo(geo.Haversine(d.Lat, d.Lng, o.Pickup.Lat, o.Pickup.Lng), 2)
+		pd := geo.RoundTo(geo.Haversine(d.Lat, d.Lng, o.Pickup.Lat, o.Pickup.Lng), 2)
+		v.PickupDistanceKm = &pd
 		a.hub.ToUsers(realtime.Event{Type: "new_order", Data: v}, d.ID)
 	}
 }
 
 // completeLocked finishes an order and settles the money.
-//   - cash and qris: the money went straight to the driver, so the platform fee is deducted from the driver wallet.
+//   - cash and qris: the money went straight to the driver, so the platform fee is added to the driver's dues (tanggungan), paid to the admin later.
 //   - wallet: legacy orders that were paid from the customer wallet up front; the driver is credited.
 func (a *Server) completeLocked(o *domain.Order, d *domain.User) {
 	now := time.Now()
@@ -133,9 +156,9 @@ func (a *Server) completeLocked(o *domain.Order, d *domain.User) {
 	case "wallet":
 		a.creditLocked(d, o.DriverEarning, "order_earning", o.ID, "Pendapatan pesanan "+o.Code)
 	case "cash":
-		a.creditLocked(d, -o.Fee, "order_fee", o.ID, "Biaya layanan pesanan tunai "+o.Code)
+		a.duesLocked(d, o.Fee, "order_fee", o.ID, "Biaya layanan pesanan tunai "+o.Code)
 	case "qris":
-		a.creditLocked(d, -o.Fee, "order_fee", o.ID, "Biaya layanan pesanan QRIS "+o.Code)
+		a.duesLocked(d, o.Fee, "order_fee", o.ID, "Biaya layanan pesanan QRIS "+o.Code)
 	}
 	if c := a.s.DB.Users[o.CustomerID]; c != nil && c.ActiveOrder == o.ID {
 		c.ActiveOrder = ""

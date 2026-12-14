@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/fnv"
@@ -55,6 +56,11 @@ func migrate(db *sql.DB) error {
 		{"orders", "paid_at", "DATETIME(3) NULL"},
 		{"users", "qris_image", "MEDIUMTEXT NULL"},
 		{"users", "qris_status", "VARCHAR(10) NULL"},
+		{"users", "dues", "BIGINT NOT NULL DEFAULT 0"},
+		{"users", "due_since", "DATETIME(3) NULL"},
+		{"wallet_requests", "proof", "MEDIUMTEXT NULL"},
+		{"settings", "pay_methods", "TEXT NULL"},
+		{"settings", "pay_qris", "MEDIUMTEXT NULL"},
 	} {
 		var n int
 		err := db.QueryRow("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?", c.table, c.column).Scan(&n)
@@ -114,18 +120,18 @@ func (t table) deleteByKey() string {
 var (
 	tUsers = table{"users", []string{"id", "name", "email", "phone", "role", "status", "pass_hash", "balance",
 		"vehicle_type", "vehicle_plate", "vehicle_model", "vehicle_color", "online", "lat", "lng", "heading",
-		"loc_updated", "active_order", "rating_sum", "rating_count", "created_at", "qris_image", "qris_status"}}
+		"loc_updated", "active_order", "rating_sum", "rating_count", "created_at", "qris_image", "qris_status", "dues", "due_since"}}
 	tOrders = table{"orders", []string{"id", "code", "customer_id", "driver_id", "service",
 		"pickup_lat", "pickup_lng", "pickup_address", "dropoff_lat", "dropoff_lng", "dropoff_address",
 		"distance_km", "duration_min", "fare", "fee", "driver_earning", "payment", "notes", "status",
 		"rating", "review", "cancel_reason", "cancelled_by",
 		"created_at", "accepted_at", "arrived_at", "started_at", "completed_at", "paid_at", "cancelled_at"}}
 	tTxs      = table{"transactions", []string{"id", "user_id", "type", "amount", "balance", "order_id", "note", "created_at"}}
-	tRequests = table{"wallet_requests", []string{"id", "user_id", "type", "amount", "note", "status", "resolve_note", "created_at", "resolved_at"}}
+	tRequests = table{"wallet_requests", []string{"id", "user_id", "type", "amount", "note", "status", "resolve_note", "created_at", "resolved_at", "proof"}}
 	tLocs     = table{"locations", []string{"id", "name", "category", "lat", "lng", "sort_order"}}
 	tServices = table{"services", []string{"service_key", "name", "description", "vehicle", "base_fare", "per_km", "min_fare", "enabled", "sort_order"}}
 	tSettings = table{"settings", []string{"id", "campus_name", "center_lat", "center_lng", "platform_fee_pct",
-		"search_radius_km", "search_timeout_sec", "max_distance_km", "min_topup", "min_withdraw", "topup_instructions"}}
+		"search_radius_km", "search_timeout_sec", "max_distance_km", "min_topup", "min_withdraw", "topup_instructions", "pay_methods", "pay_qris"}}
 	tMeta = table{"meta", []string{"k", "v"}}
 )
 
@@ -150,6 +156,15 @@ func ntimeP(t *time.Time) any {
 		return nil
 	}
 	return tm(*t)
+}
+
+// payMethodsJSON stores the payment accounts as one JSON text value (they are only ever read and written together).
+func payMethodsJSON(p []domain.PayMethod) any {
+	if len(p) == 0 {
+		return nil
+	}
+	b, _ := json.Marshal(p)
+	return string(b)
 }
 
 func nstr(s string) any {
@@ -186,7 +201,7 @@ func userRow(u *domain.User) row {
 	return row{u.ID, clip(u.Name, 60), clip(u.Email, 120), clip(u.Phone, 20), string(u.Role), clip(u.Status, 16),
 		clip(u.PassHash, 255), u.Balance, vt, vp, vm, vc, u.Online, u.Lat, u.Lng, u.Heading,
 		ntime(u.LocUpdated), nstr(u.ActiveOrder), u.RatingSum, u.RatingCount, tm(u.CreatedAt),
-		nstr(u.QrisImage), nstr(u.QrisStatus)}
+		nstr(u.QrisImage), nstr(u.QrisStatus), u.Dues, ntimeP(u.DueSince)}
 }
 
 func orderRow(o *domain.Order) row {
@@ -204,7 +219,7 @@ func txRow(t *domain.Transaction) row {
 
 func requestRow(r *domain.WalletRequest) row {
 	return row{r.ID, r.UserID, clip(r.Type, 10), r.Amount, clip(r.Note, 200), clip(r.Status, 10), clip(r.ResolveNote, 200),
-		tm(r.CreatedAt), ntimeP(r.ResolvedAt)}
+		tm(r.CreatedAt), ntimeP(r.ResolvedAt), nstr(r.Proof)}
 }
 
 type tableRows struct {
@@ -238,7 +253,8 @@ func rowsOf(db *domain.DB) []tableRows {
 	}
 	st := db.Settings
 	settings := tableRows{t: tSettings, rows: []row{{1, clip(st.CampusName, 60), st.CenterLat, st.CenterLng, st.PlatformFeePct,
-		st.SearchRadiusKm, st.SearchTimeoutSec, st.MaxDistanceKm, st.MinTopup, st.MinWithdraw, st.TopupInstructions}}}
+		st.SearchRadiusKm, st.SearchTimeoutSec, st.MaxDistanceKm, st.MinTopup, st.MinWithdraw, st.TopupInstructions,
+		payMethodsJSON(st.PayMethods), nstr(st.PayQris)}}}
 	meta := tableRows{t: tMeta, rows: []row{{jwtSecretKey, clip(db.JWTSecret, 255)}}}
 	return []tableRows{users, orders, reqs, locs, svcs, settings, meta}
 }
@@ -268,10 +284,10 @@ func (m *MySQL) Load() (*domain.DB, error) {
 		var u domain.User
 		var role string
 		var vt, vp, vm, vc, ao, qi, qs sql.NullString
-		var lu sql.NullTime
+		var lu, ds sql.NullTime
 		if err := r.Scan(&u.ID, &u.Name, &u.Email, &u.Phone, &role, &u.Status, &u.PassHash, &u.Balance,
 			&vt, &vp, &vm, &vc, &u.Online, &u.Lat, &u.Lng, &u.Heading, &lu, &ao,
-			&u.RatingSum, &u.RatingCount, &u.CreatedAt, &qi, &qs); err != nil {
+			&u.RatingSum, &u.RatingCount, &u.CreatedAt, &qi, &qs, &u.Dues, &ds); err != nil {
 			return err
 		}
 		u.Role = domain.Role(role)
@@ -283,6 +299,10 @@ func (m *MySQL) Load() (*domain.DB, error) {
 		}
 		u.ActiveOrder = ao.String
 		u.QrisImage, u.QrisStatus = qi.String, qs.String
+		if ds.Valid {
+			t := ds.Time.UTC()
+			u.DueSince = &t
+		}
 		u.CreatedAt = u.CreatedAt.UTC()
 		out.Users[u.ID] = &u
 		return nil
@@ -328,11 +348,13 @@ func (m *MySQL) Load() (*domain.DB, error) {
 	if err := m.each(tRequests.selectAll(""), func(r *sql.Rows) error {
 		var q domain.WalletRequest
 		var res sql.NullTime
-		if err := r.Scan(&q.ID, &q.UserID, &q.Type, &q.Amount, &q.Note, &q.Status, &q.ResolveNote, &q.CreatedAt, &res); err != nil {
+		var pf sql.NullString
+		if err := r.Scan(&q.ID, &q.UserID, &q.Type, &q.Amount, &q.Note, &q.Status, &q.ResolveNote, &q.CreatedAt, &res, &pf); err != nil {
 			return err
 		}
 		q.CreatedAt = q.CreatedAt.UTC()
 		q.ResolvedAt = ptrTime(res)
+		q.Proof = pf.String
 		out.Requests[q.ID] = &q
 		return nil
 	}); err != nil {
@@ -365,11 +387,18 @@ func (m *MySQL) Load() (*domain.DB, error) {
 
 	haveSettings := false
 	st := &out.Settings
+	var pm, pq sql.NullString
 	err := m.db.QueryRow(tSettings.selectAll("")+" LIMIT 1").Scan(new(int), &st.CampusName, &st.CenterLat, &st.CenterLng,
-		&st.PlatformFeePct, &st.SearchRadiusKm, &st.SearchTimeoutSec, &st.MaxDistanceKm, &st.MinTopup, &st.MinWithdraw, &st.TopupInstructions)
+		&st.PlatformFeePct, &st.SearchRadiusKm, &st.SearchTimeoutSec, &st.MaxDistanceKm, &st.MinTopup, &st.MinWithdraw, &st.TopupInstructions, &pm, &pq)
 	switch {
 	case err == nil:
 		haveSettings = true
+		st.PayQris = pq.String
+		if pm.Valid && pm.String != "" {
+			if jerr := json.Unmarshal([]byte(pm.String), &st.PayMethods); jerr != nil {
+				return nil, wrap("settings", jerr)
+			}
+		}
 	case errors.Is(err, sql.ErrNoRows):
 	default:
 		return nil, wrap("settings", err)
