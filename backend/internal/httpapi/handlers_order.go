@@ -321,7 +321,8 @@ func (a *Server) handleAvailable(w http.ResponseWriter, r *http.Request) {
 	sortOrdersDesc(list)
 	for _, o := range list {
 		v := a.viewOrderLocked(o, domain.RoleDriver)
-		v.PickupDistanceKm = geo.RoundTo(geo.Haversine(u.Lat, u.Lng, o.Pickup.Lat, o.Pickup.Lng), 2)
+		pd := geo.RoundTo(geo.Haversine(u.Lat, u.Lng, o.Pickup.Lat, o.Pickup.Lng), 2)
+		v.PickupDistanceKm = &pd
 		out = append(out, v)
 	}
 	writeJSON(w, 200, out)
@@ -354,9 +355,9 @@ func (a *Server) handleAccept(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 409, "QRIS kamu belum disetujui admin. Unggah di menu Akun.")
 		return
 	}
-	// cash and QRIS go straight to the driver, so the platform fee is deducted from the driver wallet: need enough balance
-	if o.Payment != "wallet" && d.Balance < o.Fee {
-		writeErr(w, 402, "Saldo driver kurang untuk biaya layanan order (Rp"+fmtIDR(o.Fee)+"). Minta top up ke admin.")
+	// cash and QRIS go straight to the driver; the fee becomes a debt, which must not be overdue
+	if d.Overdue(time.Now()) {
+		writeErr(w, 402, "Tanggungan biaya layanan sudah jatuh tempo (Rp"+fmtIDR(d.Dues)+"). Bayar dulu di menu Tanggungan.")
 		return
 	}
 	now := time.Now()

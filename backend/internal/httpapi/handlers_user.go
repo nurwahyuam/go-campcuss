@@ -229,24 +229,35 @@ func (a *Server) handleWallet(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	reqs := []*domain.WalletRequest{}
+	pending := int64(0)
 	for _, rq := range a.s.DB.Requests {
 		if rq.UserID == id {
-			reqs = append(reqs, rq)
+			reqs = append(reqs, rq.Public())
+			if rq.Type == "dues" && rq.Status == "pending" {
+				pending += rq.Amount
+			}
 		}
 	}
 	sort.Slice(reqs, func(i, j int) bool { return reqs[i].CreatedAt.After(reqs[j].CreatedAt) })
 	if len(reqs) > 20 {
 		reqs = reqs[:20]
 	}
-	writeJSON(w, 200, map[string]any{"balance": u.Balance, "transactions": txs, "requests": reqs})
+	writeJSON(w, 200, map[string]any{"dues": u.Dues, "due_at": u.DueAt(), "overdue": u.Overdue(time.Now()),
+		"due_days": domain.DueDays, "pending": pending, "transactions": txs, "requests": reqs})
 }
 
-func (a *Server) createWalletRequest(w http.ResponseWriter, r *http.Request, typ string) {
+// handlePayDues lets a driver report a payment of (part of) their fee debt; an admin approves it after receiving the money.
+func (a *Server) handlePayDues(w http.ResponseWriter, r *http.Request) {
 	var q struct {
 		Amount int64  `json:"amount"`
 		Note   string `json:"note"`
+		Proof  string `json:"proof"`
 	}
 	if !decode(w, r, &q) {
+		return
+	}
+	if !validQris(q.Proof) {
+		writeErr(w, 400, "Unggah bukti transfer berupa gambar PNG, JPEG, atau WebP (maksimal 300 KB)")
 		return
 	}
 	q.Note = strings.TrimSpace(q.Note)
@@ -256,51 +267,27 @@ func (a *Server) createWalletRequest(w http.ResponseWriter, r *http.Request, typ
 	}
 	a.s.Mu.Lock()
 	defer a.s.Mu.Unlock()
-	st := a.settings()
 	u := a.s.DB.Users[uid(r)]
-	if typ == "topup" {
-		if q.Amount < st.MinTopup || q.Amount > 5_000_000 {
-			writeErr(w, 400, "Nominal top up tidak valid (min Rp"+fmtIDR(st.MinTopup)+")")
-			return
-		}
-	} else {
-		if q.Amount < st.MinWithdraw {
-			writeErr(w, 400, "Minimal penarikan Rp"+fmtIDR(st.MinWithdraw))
-			return
-		}
-		pending := int64(0)
-		for _, rq := range a.s.DB.Requests {
-			if rq.UserID == u.ID && rq.Type == "withdraw" && rq.Status == "pending" {
-				pending += rq.Amount
-			}
-		}
-		if q.Amount+pending > u.Balance {
-			writeErr(w, 400, "Saldo tidak mencukupi")
-			return
-		}
-	}
-	n := 0
 	for _, rq := range a.s.DB.Requests {
-		if rq.UserID == u.ID && rq.Status == "pending" {
-			n++
+		if rq.UserID == u.ID && rq.Type == "dues" && rq.Status == "pending" {
+			writeErr(w, 409, "Pembayaran sebelumnya masih menunggu persetujuan admin")
+			return
 		}
 	}
-	if n >= 5 {
-		writeErr(w, 429, "Masih ada terlalu banyak permintaan menunggu persetujuan")
+	if u.Dues <= 0 {
+		writeErr(w, 409, "Tidak ada tanggungan yang perlu dibayar")
 		return
 	}
-	rq := &domain.WalletRequest{ID: store.NewID(), UserID: u.ID, Type: typ, Amount: q.Amount, Note: q.Note, Status: "pending", CreatedAt: time.Now()}
+	// the debt is settled in one payment: no instalments
+	if q.Amount != u.Dues {
+		writeErr(w, 400, "Tanggungan harus dibayar lunas sekaligus (Rp"+fmtIDR(u.Dues)+")")
+		return
+	}
+	rq := &domain.WalletRequest{ID: store.NewID(), UserID: u.ID, Type: "dues", Amount: q.Amount, Note: q.Note, Proof: q.Proof, Status: "pending", CreatedAt: time.Now()}
 	a.s.DB.Requests[rq.ID] = rq
 	a.s.MarkDirty()
 	a.hub.ToRole(realtime.Event{Type: "admin_refresh", Data: "requests"}, domain.RoleAdmin)
-	writeJSON(w, 201, rq)
-}
-
-func (a *Server) handleTopupRequest(w http.ResponseWriter, r *http.Request) {
-	a.createWalletRequest(w, r, "topup")
-}
-func (a *Server) handleWithdrawRequest(w http.ResponseWriter, r *http.Request) {
-	a.createWalletRequest(w, r, "withdraw")
+	writeJSON(w, 201, rq.Public())
 }
 
 func fmtIDR(v int64) string {

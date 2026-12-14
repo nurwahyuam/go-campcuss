@@ -31,10 +31,10 @@ Didefinisikan di `backend/internal/store/schema.sql` (`CREATE TABLE IF NOT EXIST
 
 | Tabel | Isi |
 |---|---|
-| `users` | Customer, driver, admin; kendaraan, lokasi terakhir, rating, saldo |
+| `users` | Customer, driver, admin; kendaraan, lokasi terakhir, rating, tanggungan biaya layanan (`dues`, `due_since`) |
 | `orders` | Pesanan; relasi ke customer dan driver. Kolom `code` hanya diindeks, tidak unik |
 | `transactions` | Buku besar dompet; hanya bertambah (append-only) |
-| `wallet_requests` | Permintaan top up dan tarik saldo |
+| `wallet_requests` | Pembayaran tanggungan dari driver (`type=dues`); baris lama top up/tarik tetap terbaca |
 | `locations` | Titik populer kampus |
 | `services` | Layanan dan tarif |
 | `settings` | Pengaturan global (satu baris, `id = 1`) |
@@ -59,7 +59,7 @@ Konsekuensi:
 
 ## Pembaruan skema otomatis
 
-Saat server start, skema lama diperbarui sendiri (aman dijalankan berulang): kolom `orders.paid_at`, `users.qris_image`, dan `users.qris_status` ditambahkan bila belum ada. User MySQL perlu hak `ALTER` untuk langkah ini.
+Saat server start, skema lama diperbarui sendiri (aman dijalankan berulang): kolom `orders.paid_at`, `users.qris_image`, `users.qris_status`, `users.dues`, `users.due_since`, `wallet_requests.proof`, `settings.pay_methods`, dan `settings.pay_qris` ditambahkan bila belum ada. User MySQL perlu hak `ALTER` untuk langkah ini.
 
 ## Data lama dari JSON
 

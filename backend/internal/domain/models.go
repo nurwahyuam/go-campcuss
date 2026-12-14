@@ -51,26 +51,51 @@ type User struct {
 	// drivers: their own QRIS (data URL). Never part of PublicUser; fetched on demand.
 	QrisImage  string `json:"qris_image,omitempty"`
 	QrisStatus string `json:"qris_status,omitempty"` // "" | pending | approved | rejected
+	// drivers: platform fees owed (tanggungan). Cash and QRIS money goes straight to the driver, so each
+	// completed order adds its fee here; the driver pays it to the admin. DueSince is when the debt began.
+	Dues     int64      `json:"dues"`
+	DueSince *time.Time `json:"due_since,omitempty"`
+}
+
+// DueDays is how long a driver may carry a fee debt, counted from the first unpaid fee.
+const DueDays = 30
+
+// DueAt is the deadline for paying the current debt (nil when there is none).
+func (u *User) DueAt() *time.Time {
+	if u.Dues <= 0 || u.DueSince == nil {
+		return nil
+	}
+	t := u.DueSince.AddDate(0, 0, DueDays)
+	return &t
+}
+
+// Overdue reports whether the driver's fee debt is past its deadline.
+func (u *User) Overdue(now time.Time) bool {
+	t := u.DueAt()
+	return t != nil && now.After(*t)
 }
 
 // PublicUser is what the API returns (never includes the password hash).
 type PublicUser struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Email       string    `json:"email"`
-	Phone       string    `json:"phone"`
-	Role        Role      `json:"role"`
-	Status      string    `json:"status"`
-	Balance     int64     `json:"balance"`
-	Vehicle     *Vehicle  `json:"vehicle,omitempty"`
-	Online      bool      `json:"online"`
-	Lat         float64   `json:"lat,omitempty"`
-	Lng         float64   `json:"lng,omitempty"`
-	ActiveOrder string    `json:"active_order,omitempty"`
-	Rating      float64   `json:"rating"`
-	RatingCount int       `json:"rating_count"`
-	CreatedAt   time.Time `json:"created_at"`
-	QrisStatus  string    `json:"qris_status,omitempty"`
+	ID          string     `json:"id"`
+	Name        string     `json:"name"`
+	Email       string     `json:"email"`
+	Phone       string     `json:"phone"`
+	Role        Role       `json:"role"`
+	Status      string     `json:"status"`
+	Balance     int64      `json:"balance"`
+	Vehicle     *Vehicle   `json:"vehicle,omitempty"`
+	Online      bool       `json:"online"`
+	Lat         float64    `json:"lat,omitempty"`
+	Lng         float64    `json:"lng,omitempty"`
+	ActiveOrder string     `json:"active_order,omitempty"`
+	Rating      float64    `json:"rating"`
+	RatingCount int        `json:"rating_count"`
+	CreatedAt   time.Time  `json:"created_at"`
+	QrisStatus  string     `json:"qris_status,omitempty"`
+	Dues        int64      `json:"dues"`
+	DueAt       *time.Time `json:"due_at,omitempty"`
+	Overdue     bool       `json:"overdue"`
 }
 
 func (u *User) Public() PublicUser {
@@ -83,6 +108,7 @@ func (u *User) Public() PublicUser {
 		Status: u.Status, Balance: u.Balance, Vehicle: u.Vehicle, Online: u.Online,
 		Lat: u.Lat, Lng: u.Lng, ActiveOrder: u.ActiveOrder,
 		Rating: r, RatingCount: u.RatingCount, CreatedAt: u.CreatedAt, QrisStatus: u.QrisStatus,
+		Dues: u.Dues, DueAt: u.DueAt(), Overdue: u.Overdue(time.Now()),
 	}
 }
 
@@ -143,14 +169,14 @@ type OrderView struct {
 	*Order
 	Customer         *Brief       `json:"customer,omitempty"`
 	Driver           *DriverBrief `json:"driver,omitempty"`
-	PickupDistanceKm float64      `json:"pickup_distance_km,omitempty"` // driver -> pickup (for drivers)
+	PickupDistanceKm *float64     `json:"pickup_distance_km,omitempty"` // driver -> pickup (drivers only); a pointer so an exact 0 is still sent
 	Trail            [][2]float64 `json:"trail,omitempty"`              // [lat,lng] points the driver actually drove (single-order and admin-live views only)
 }
 
 type Transaction struct {
 	ID        string    `json:"id"`
 	UserID    string    `json:"user_id"`
-	Type      string    `json:"type"` // topup | withdraw | order_payment | order_earning | order_fee | refund | adjust
+	Type      string    `json:"type"` // order_fee (dues +) | dues_payment (dues -) | adjust | legacy: topup | withdraw | order_payment | order_earning | refund
 	Amount    int64     `json:"amount"`
 	Balance   int64     `json:"balance"`
 	OrderID   string    `json:"order_id,omitempty"`
@@ -161,13 +187,25 @@ type Transaction struct {
 type WalletRequest struct {
 	ID          string     `json:"id"`
 	UserID      string     `json:"user_id"`
-	Type        string     `json:"type"` // topup | withdraw
+	Type        string     `json:"type"` // dues (pay fee debt) | legacy: topup | withdraw
 	Amount      int64      `json:"amount"`
 	Note        string     `json:"note,omitempty"`
 	Status      string     `json:"status"` // pending | approved | rejected
 	ResolveNote string     `json:"resolve_note,omitempty"`
 	CreatedAt   time.Time  `json:"created_at"`
 	ResolvedAt  *time.Time `json:"resolved_at,omitempty"`
+	// Proof is the transfer receipt (image data URL). It is stripped from list responses (HasProof tells it exists)
+	// and served on its own to admins.
+	Proof    string `json:"proof,omitempty"`
+	HasProof bool   `json:"has_proof,omitempty"`
+}
+
+// Public is a copy that is safe for list responses (no heavy proof image).
+func (r *WalletRequest) Public() *WalletRequest {
+	c := *r
+	c.HasProof = r.Proof != ""
+	c.Proof = ""
+	return &c
 }
 
 type WalletRequestView struct {
@@ -208,6 +246,17 @@ type Settings struct {
 	MinWithdraw       int64        `json:"min_withdraw"`
 	TopupInstructions string       `json:"topup_instructions"`
 	Services          []ServiceCfg `json:"services"`
+	// where drivers pay their fee debt: an admin QRIS image and bank / e-wallet accounts
+	PayQris    string      `json:"pay_qris,omitempty"`
+	PayMethods []PayMethod `json:"pay_methods"`
+}
+
+// PayMethod is one account drivers can transfer to.
+type PayMethod struct {
+	Kind   string `json:"kind"`   // bank | ovo | dana | shopeepay | gopay | other
+	Name   string `json:"name"`   // bank or wallet name, e.g. "BCA"
+	Number string `json:"number"` // account or phone number
+	Holder string `json:"holder"` // account holder name
 }
 
 type DB struct {

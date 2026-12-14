@@ -57,9 +57,9 @@ func defaultSettings() domain.Settings {
 		MaxDistanceKm:    30,
 		MinTopup:         10000,
 		MinWithdraw:      20000,
-		TopupInstructions: "Top up dilakukan manual: serahkan uang tunai ke loket admin kampus " +
-			"atau transfer sesuai instruksi admin, lalu kirim permintaan top up di sini. " +
-			"Saldo akan masuk setelah admin menyetujui.",
+		TopupInstructions: "Bayar tanggungan biaya layanan: serahkan uang tunai ke loket admin kampus " +
+			"atau transfer sesuai instruksi admin, lalu kirim pembayaran di sini. " +
+			"Tanggungan berkurang setelah admin menyetujui.",
 		Services: []domain.ServiceCfg{
 			{Key: "ride", Name: "Campus Ride", Desc: "Ojek motor antar jemput", Vehicle: "motor", Base: 4000, PerKm: 2500, Min: 8000, Enabled: true},
 			{Key: "car", Name: "Campus Car", Desc: "Mobil nyaman untuk berkelompok", Vehicle: "car", Base: 8000, PerKm: 4500, Min: 15000, Enabled: true},

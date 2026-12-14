@@ -26,6 +26,8 @@ CREATE TABLE IF NOT EXISTS users (
   created_at    DATETIME(3)  NOT NULL,
   qris_image    MEDIUMTEXT   NULL,
   qris_status   VARCHAR(10)  NULL,
+  dues          BIGINT       NOT NULL DEFAULT 0,
+  due_since     DATETIME(3)  NULL,
   PRIMARY KEY (id),
   UNIQUE KEY uq_users_email (email),
   KEY idx_users_role_status (role, status)
@@ -99,6 +101,7 @@ CREATE TABLE IF NOT EXISTS wallet_requests (
   resolve_note VARCHAR(200) NOT NULL DEFAULT '',
   created_at   DATETIME(3)  NOT NULL,
   resolved_at  DATETIME(3)  NULL,
+  proof        MEDIUMTEXT   NULL,
   PRIMARY KEY (id),
   KEY idx_wallet_requests_status (status, created_at),
   CONSTRAINT fk_wallet_requests_user FOREIGN KEY (user_id) REFERENCES users (id)
@@ -140,6 +143,8 @@ CREATE TABLE IF NOT EXISTS settings (
   min_topup          BIGINT       NOT NULL,
   min_withdraw       BIGINT       NOT NULL,
   topup_instructions TEXT         NOT NULL,
+  pay_methods        TEXT         NULL,
+  pay_qris           MEDIUMTEXT   NULL,
   PRIMARY KEY (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

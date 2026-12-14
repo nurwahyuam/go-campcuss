@@ -54,7 +54,7 @@ searching ──accept──► accepted ──► arrived ──► ongoing ─
 2. Driver pertama yang menerima menang (dicek di bawah lock, jadi tidak ada double accept).
 3. Posisi driver dikirim tiap ±3 detik; server meneruskannya ke customer lewat event `driver_loc`.
 4. Pesanan QRIS: sampai tujuan driver menekan "Sampai tujuan" (status `payment`), customer scan QRIS milik driver lalu menekan "Saya sudah bayar" (`paid_at`), driver menyelesaikan pesanan. Admin juga bisa menyelesaikannya dari daftar pesanan.
-5. Saat selesai: QRIS dan tunai → uang langsung diterima driver, biaya platform dipotong dari saldo driver. Batal: tidak ada uang yang bergerak (pesanan lama berbayar saldo tetap dikembalikan). Pesanan `searching` yang melewati batas waktu dibatalkan otomatis oleh housekeeping.
+5. Saat selesai: QRIS dan tunai → uang langsung diterima driver, biaya platform dicatat sebagai **tanggungan** driver (`users.dues`, `due_since`). Tanggungan dibayar ke admin lewat pengajuan yang disetujui admin; jatuh tempo 30 hari sejak tanggungan pertama (`domain.DueDays`). Driver yang lewat jatuh tempo tidak menerima broadcast order dan ditolak saat menerima order (402) sampai lunas. Batal: tidak ada uang yang bergerak (pesanan lama berbayar saldo tetap dikembalikan). Pesanan `searching` yang melewati batas waktu dibatalkan otomatis oleh housekeeping.
 
 ## Keamanan
 
@@ -63,7 +63,7 @@ searching ──accept──► accepted ──► arrived ──► ongoing ─
 - Role diperiksa di server pada setiap route (`authed(...)`); status akun dimuat ulang dari store pada setiap request sehingga penangguhan langsung berlaku.
 - Stream realtime memakai tiket sekali pakai (30 detik) sehingga JWT tidak pernah masuk URL.
 - Rate limit login/daftar: 20 permintaan per menit per IP. Ukuran body dibatasi 1 MB.
-- Semua perubahan saldo lewat satu fungsi (`creditLocked`) yang mencatat transaksi.
+- Perubahan tanggungan driver lewat satu fungsi (`duesLocked`) yang mencatat ke buku transaksi (`order_fee` menambah, `dues_payment` mengurangi). `creditLocked` hanya tersisa untuk data lama (saldo).
 
 ## Konkurensi
 
