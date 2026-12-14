@@ -72,7 +72,7 @@ export function AdminShell() {
     { to: '/admin/live', icon: 'map', label: 'Peta live' },
     { to: '/admin/orders', icon: 'list', label: 'Pesanan' },
     { to: '/admin/users', icon: 'users', label: 'Pengguna' },
-    { to: '/admin/requests', icon: 'wallet', label: 'Top up & tarik' },
+    { to: '/admin/requests', icon: 'wallet', label: 'Tanggungan driver' },
     { to: '/admin/settings', icon: 'sliders', label: 'Pengaturan' },
   ]
   return (

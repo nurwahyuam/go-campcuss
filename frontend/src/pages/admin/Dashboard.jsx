@@ -31,7 +31,7 @@ export default function Dashboard() {
       {(s.pending_drivers > 0 || s.pending_requests > 0) && (
         <div className="mx-5 mb-4 flex flex-wrap gap-3">
           {s.pending_drivers > 0 && <Link to="/admin/users" className="flex items-center gap-3 rounded-2xl bg-sun-100 px-4 py-3 text-sm font-semibold text-ink"><Icon name="users" size={18} />{s.pending_drivers} driver menunggu persetujuan<Icon name="right" size={16} /></Link>}
-          {s.pending_requests > 0 && <Link to="/admin/requests" className="flex items-center gap-3 rounded-2xl bg-sun-100 px-4 py-3 text-sm font-semibold text-ink"><Icon name="wallet" size={18} />{s.pending_requests} permintaan saldo<Icon name="right" size={16} /></Link>}
+          {s.pending_requests > 0 && <Link to="/admin/requests" className="flex items-center gap-3 rounded-2xl bg-sun-100 px-4 py-3 text-sm font-semibold text-ink"><Icon name="wallet" size={18} />{s.pending_requests} pembayaran tanggungan menunggu<Icon name="right" size={16} /></Link>}
         </div>
       )}
       <div className="grid grid-cols-2 gap-3 px-5 lg:grid-cols-4">
@@ -57,6 +57,7 @@ export default function Dashboard() {
         <div className="card space-y-5">
           <div><p className="text-sm font-semibold text-mute">Transaksi hari ini</p><p className="font-display text-3xl font-extrabold">{idr(s.gmv_today)}</p></div>
           <div><p className="text-sm font-semibold text-mute">Pendapatan platform hari ini</p><p className="font-display text-2xl font-extrabold text-brand">{idr(s.fee_today)}</p></div>
+          <div className="border-t border-line pt-4"><p className="text-sm font-semibold text-mute">Tanggungan driver belum dibayar</p><p className="font-display text-xl font-extrabold">{idr(s.dues_total)}</p><p className="text-xs text-mute">{s.overdue_drivers > 0 ? `${s.overdue_drivers} driver lewat jatuh tempo` : 'Tidak ada yang lewat jatuh tempo'}</p></div>
           <div className="border-t border-line pt-4"><p className="text-sm font-semibold text-mute">Total sepanjang waktu</p><p className="font-display text-xl font-extrabold">{idr(s.gmv_total)}</p><p className="text-xs text-mute">Platform {idr(s.fee_total)}</p></div>
         </div>
       </div>

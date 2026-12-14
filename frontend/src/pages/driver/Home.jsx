@@ -6,7 +6,7 @@ import { api } from '../../services/api'
 import { Link } from 'react-router-dom'
 import { useAuth, useConfig, useEvent, useToast } from '../../context/AppContext'
 import { getPosition, getRoute } from '../../services/geo'
-import { idr, km as fmtKm, payLabel, SERVICE_ICON } from '../../utils/format'
+import { dateTime, idr, km as fmtKm, payLabel, SERVICE_ICON } from '../../utils/format'
 import { addPoint } from '../../utils/trail'
 
 const NEXT = {
@@ -219,6 +219,15 @@ export default function DriverHome() {
                   <span className={'absolute top-1 grid h-8 w-8 place-items-center rounded-full bg-white shadow transition-all ' + (online ? 'left-[40px]' : 'left-1')}>{busy ? <Spinner className="h-4 w-4 text-mute" /> : <Icon name="power" size={16} className={online ? 'text-mint-700' : 'text-mute'} />}</span>
                 </button>
               </div>
+              {user.overdue ? (
+                <Link to="/driver/wallet" className="mt-3 block rounded-xl bg-coral-100 px-3 py-2 text-xs font-semibold text-coral-700">
+                  Tanggungan {idr(user.dues)} sudah jatuh tempo. Kamu tidak menerima order baru sampai dibayar.
+                </Link>
+              ) : user.dues > 0 && (
+                <Link to="/driver/wallet" className="mt-3 block rounded-xl bg-paper px-3 py-2 text-xs font-semibold text-ink-soft">
+                  Tanggungan biaya layanan {idr(user.dues)}, bayar sebelum {dateTime(user.due_at)}.
+                </Link>
+              )}
               {user.qris_status !== 'approved' && (
                 <Link to="/driver/profile" className="mt-3 block rounded-xl bg-sun-100 px-3 py-2 text-xs font-semibold text-sun-600">
                   {user.qris_status === 'pending' ? 'QRIS-mu menunggu persetujuan admin. Order QRIS belum masuk.' : 'Unggah QRIS di menu Akun agar bisa menerima order dengan pembayaran QRIS.'}
@@ -273,7 +282,7 @@ export default function DriverHome() {
       </Sheet>
 
       <Confirm open={confirm === 'complete'} onClose={() => setConfirm(null)} onConfirm={advance} busy={busy} title="Selesaikan perjalanan?" confirmLabel="Ya, selesai"
-        text={active?.payment === 'cash' ? `Pastikan kamu sudah menerima uang tunai ${idr(active.fare)} dari penumpang. Biaya layanan ${idr(active.fee)} dipotong dari saldomu.` : `Pastikan ${idr(active?.fare)} dari QRIS sudah masuk ke rekeningmu. Biaya layanan ${idr(active?.fee)} dipotong dari saldo.`} />
+        text={active?.payment === 'cash' ? `Pastikan kamu sudah menerima uang tunai ${idr(active.fare)} dari penumpang. Biaya layanan ${idr(active.fee)} masuk ke tanggunganmu.` : `Pastikan ${idr(active?.fare)} dari QRIS sudah masuk ke rekeningmu. Biaya layanan ${idr(active?.fee)} masuk ke tanggunganmu.`} />
       <Confirm open={confirm === 'cancel'} onClose={() => setConfirm(null)} onConfirm={cancel} busy={busy} danger title="Batalkan order?" confirmLabel="Ya, batalkan"
         text="Penumpang akan diberi tahu dan perlu memesan ulang. Hindari membatalkan terlalu sering." />
     </div>

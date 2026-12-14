@@ -1,5 +1,9 @@
 export const idr = (n) => 'Rp' + Math.round(n || 0).toLocaleString('id-ID')
-export const km = (n) => (n < 1 ? Math.round(n * 1000) + ' m' : n.toFixed(1).replace('.', ',') + ' km')
+// A missing distance (the API omits zero values) is shown as 0 m instead of crashing the page.
+export const km = (n) => {
+  const v = Number.isFinite(n) ? n : 0
+  return v < 1 ? Math.round(v * 1000) + ' m' : v.toFixed(1).replace('.', ',') + ' km'
+}
 
 export function timeAgo(iso) {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000)
@@ -28,5 +32,5 @@ export const payLabel = (p) => PAY_LABEL[p] || p
 export const SERVICE_ICON = { ride: 'bike', car: 'car', send: 'package', titip: 'bag' }
 export const TX_LABEL = {
   topup: 'Top up', withdraw: 'Penarikan', order_payment: 'Bayar pesanan', order_earning: 'Pendapatan',
-  order_fee: 'Biaya layanan', refund: 'Pengembalian dana', adjust: 'Penyesuaian admin',
+  order_fee: 'Biaya layanan', dues_payment: 'Pembayaran tanggungan', refund: 'Pengembalian dana', adjust: 'Penyesuaian admin',
 }
