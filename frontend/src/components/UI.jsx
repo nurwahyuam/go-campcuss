@@ -106,20 +106,21 @@ export function Confirm({ open, onClose, onConfirm, title, text, confirmLabel = 
   )
 }
 
-export function TxList({ txs }) {
-  if (!txs?.length) return <Empty icon="wallet" title="Belum ada transaksi" text="Riwayat saldo kamu akan muncul di sini." />
+// debt=true: a positive amount means the driver owes more (shown neutral/warning), a negative one means paid down (green)
+export function TxList({ txs, debt }) {
+  if (!txs?.length) return <Empty icon="wallet" title="Belum ada catatan" text="Biaya layanan dan pembayaran tanggunganmu akan muncul di sini." />
   return (
     <ul className="divide-y divide-line">
       {txs.map((t) => (
         <li key={t.id} className="flex items-center gap-3 py-3">
-          <span className={'grid h-10 w-10 shrink-0 place-items-center rounded-2xl ' + (t.amount >= 0 ? 'bg-mint-100 text-mint-700' : 'bg-paper text-mute')}>
-            <Icon name={t.amount >= 0 ? 'down' : 'up'} size={18} />
+          <span className={'grid h-10 w-10 shrink-0 place-items-center rounded-2xl ' + ((debt ? t.amount < 0 : t.amount >= 0) ? 'bg-mint-100 text-mint-700' : 'bg-paper text-mute')}>
+            <Icon name={(debt ? t.amount < 0 : t.amount >= 0) ? 'down' : 'up'} size={18} />
           </span>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold">{TX_LABEL[t.type] || t.type}</p>
             <p className="truncate text-xs text-mute">{t.note || ''} · {dateTime(t.created_at)}</p>
           </div>
-          <p className={'text-sm font-bold ' + (t.amount >= 0 ? 'text-mint-700' : 'text-ink')}>{t.amount >= 0 ? '+' : '−'}{idr(Math.abs(t.amount))}</p>
+          <p className={'text-sm font-bold ' + ((debt ? t.amount < 0 : t.amount >= 0) ? 'text-mint-700' : 'text-ink')}>{t.amount >= 0 ? '+' : '−'}{idr(Math.abs(t.amount))}</p>
         </li>
       ))}
     </ul>

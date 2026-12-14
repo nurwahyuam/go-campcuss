@@ -12,6 +12,11 @@ describe('format', () => {
     expect(km(0.31)).toBe('310 m')
     expect(km(2.46)).toBe('2,5 km')
   })
+  it('survives a missing distance (API omits zero)', () => {
+    expect(km(undefined)).toBe('0 m')
+    expect(km(null)).toBe('0 m')
+    expect(km(0)).toBe('0 m')
+  })
   it('describes elapsed time', () => {
     expect(timeAgo(new Date().toISOString())).toBe('baru saja')
     expect(timeAgo(new Date(Date.now() - 5 * 60000).toISOString())).toBe('5 menit lalu')

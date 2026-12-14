@@ -37,7 +37,7 @@ const driverTabs = [
   { to: '/driver', icon: 'power', label: 'Order', end: true },
   { to: '/driver/earnings', icon: 'chart', label: 'Pendapatan' },
   { to: '/driver/orders', icon: 'list', label: 'Riwayat' },
-  { to: '/driver/wallet', icon: 'wallet', label: 'Saldo' },
+  { to: '/driver/wallet', icon: 'wallet', label: 'Tanggungan' },
   { to: '/driver/profile', icon: 'user', label: 'Akun' },
 ]
 

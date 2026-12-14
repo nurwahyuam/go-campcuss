@@ -29,7 +29,7 @@ export default function Users() {
   }
   const adjust = async (e) => {
     e.preventDefault(); setBusy(true)
-    try { await api(`/admin/users/${adj.id}/adjust`, { method: 'POST', body: { amount: Number(amt), note } }); toast({ title: 'Saldo disesuaikan', kind: 'success' }); setAdj(null); setAmt(''); setNote(''); load() }
+    try { await api(`/admin/users/${adj.id}/adjust`, { method: 'POST', body: { amount: Number(amt), note } }); toast({ title: 'Tanggungan disesuaikan', kind: 'success' }); setAdj(null); setAmt(''); setNote(''); load() }
     catch (x) { toast({ title: x.message, kind: 'error' }) } finally { setBusy(false) }
   }
   const openQris = async (u) => {
@@ -65,14 +65,14 @@ export default function Users() {
                 {u.vehicle && <span>{u.vehicle.model} · {u.vehicle.plate}</span>}
                 {u.role === 'driver' && <span>★ {u.rating ? u.rating.toFixed(1) : '—'}</span>}
                 {u.qris_status && <span className={'chip ' + QR[u.qris_status][1]}>{QR[u.qris_status][0]}</span>}
-                <span className="ml-auto font-bold text-ink">{idr(u.balance)}</span>
+                {u.role === 'driver' && <span className={'ml-auto font-bold ' + (u.overdue ? 'text-coral-700' : 'text-ink')}>Tanggungan {idr(u.dues)}{u.overdue ? ' · telat' : ''}</span>}
               </div>
               {u.role !== 'admin' && (
                 <div className="mt-3 flex flex-wrap gap-2">
                   {u.status !== 'active' && <button className="btn-primary btn-sm" onClick={() => setStatus(u, 'active')}>{u.status === 'pending' ? 'Setujui' : 'Aktifkan'}</button>}
                   {u.status === 'active' && <button className="btn-danger btn-sm" onClick={() => setStatus(u, 'suspended')}>Tangguhkan</button>}
                   {(u.qris_status === 'pending' || u.qris_status === 'approved') && <button className={u.qris_status === 'pending' ? 'btn-primary btn-sm' : 'btn-ghost btn-sm'} onClick={() => openQris(u)}>{u.qris_status === 'pending' ? 'Periksa QRIS' : 'Lihat QRIS'}</button>}
-                  <button className="btn-ghost btn-sm" onClick={() => setAdj(u)}>Sesuaikan saldo</button>
+                  {u.role === 'driver' && <button className="btn-ghost btn-sm" onClick={() => setAdj(u)}>Sesuaikan tanggungan</button>}
                 </div>
               )}
             </li>
@@ -93,11 +93,11 @@ export default function Users() {
           </div>
         )}
       </Modal>
-      <Modal open={!!adj} onClose={() => setAdj(null)} title={adj ? `Saldo ${adj.name}` : ''}>
+      <Modal open={!!adj} onClose={() => setAdj(null)} title={adj ? `Tanggungan ${adj.name}` : ''}>
         <form onSubmit={adjust} className="space-y-4">
-          <p className="text-sm text-mute">Saldo saat ini {idr(adj?.balance)}. Pakai angka negatif untuk mengurangi.</p>
+          <p className="text-sm text-mute">Tanggungan saat ini {idr(adj?.dues)}. Angka positif menambah (misal denda), negatif mengurangi (misal pembayaran yang dicatat manual).</p>
           <Field label="Nominal"><input className="field" required inputMode="numeric" pattern="-?[0-9]+" value={amt} onChange={(e) => setAmt(e.target.value.replace(/[^\d-]/g, ''))} placeholder="50000 atau -20000" /></Field>
-          <Field label="Alasan"><input className="field" maxLength={120} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Misal: koreksi top up" /></Field>
+          <Field label="Alasan"><input className="field" maxLength={120} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Misal: bayar tunai di loket" /></Field>
           <button className="btn-primary w-full" disabled={busy || !amt}>{busy ? <Spinner /> : 'Simpan penyesuaian'}</button>
         </form>
       </Modal>

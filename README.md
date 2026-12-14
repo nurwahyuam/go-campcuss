@@ -5,8 +5,8 @@ Aplikasi antar-jemput kampus ala Gojek berbasis web. Backend **Go**, frontend **
 ## Fitur
 
 - **Customer**: pilih jemput/tujuan (lokasi kampus, cari alamat, atau geser pin di peta), lihat tarif 4 layanan (Ride, Car, Send, Titip), bayar **tunai atau QRIS** (QRIS dibayar langsung ke QRIS driver saat sampai tujuan), pantau driver live beserta **jalur yang dilalui driver**, batalkan, beri rating, riwayat, saldo.
-- **Driver**: daftar dengan data kendaraan (disetujui admin), online dengan GPS, order masuk realtime, alur status tiba / mulai / selesai, pendapatan harian dan grafik 7 hari, tarik saldo. Ada **mode simulasi** (ketuk peta untuk menggerakkan posisi) untuk uji di laptop tanpa GPS.
-- **Admin**: ringkasan, **peta live** armada, pesanan, dan jalur driver (bisa dimatikan), kelola pesanan, setujui/tangguhkan pengguna, periksa dan setujui QRIS milik driver, setujui top up dan penarikan driver, sesuaikan saldo, atur tarif, biaya platform, radius, dan lokasi kampus.
+- **Driver**: daftar dengan data kendaraan (disetujui admin), online dengan GPS, order masuk realtime, alur status tiba / mulai / selesai, pendapatan harian dan grafik 7 hari (catatan saja, uang tunai/QRIS langsung ke driver), **tanggungan biaya layanan** yang dibayar ke admin maksimal 30 hari sejak tanggungan pertama (telat = tidak bisa menerima order baru). Ada **mode simulasi** (ketuk peta untuk menggerakkan posisi) untuk uji di laptop tanpa GPS.
+- **Admin**: ringkasan, **peta live** armada, pesanan, dan jalur driver (bisa dimatikan), kelola pesanan, setujui/tangguhkan pengguna, periksa dan setujui QRIS milik driver, atur tujuan pembayaran tanggungan (QRIS, rekening bank, OVO, DANA, ShopeePay), validasi bukti transfer driver lalu setujui pembayarannya, sesuaikan tanggungan, atur tarif, biaya platform, radius, dan lokasi kampus.
 
 ## Mulai cepat
 

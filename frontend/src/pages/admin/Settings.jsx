@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import Icon from '../../components/Icon'
 import { PageHead } from '../../components/Layouts'
 import MapView from '../../components/MapView'
+import PayInfoEditor from '../../components/PayInfoEditor'
 import { Field, Modal, PageLoader, Spinner } from '../../components/UI'
 import { api } from '../../services/api'
 import { useToast } from '../../context/AppContext'
@@ -53,10 +54,8 @@ export default function Settings() {
             <Field label="Radius pencarian driver (km)"><input className="field" type="number" step="0.5" min="0.5" value={s.search_radius_km} onChange={up('search_radius_km')} /></Field>
             <Field label="Batas waktu cari driver (detik)"><input className="field" type="number" min="30" value={s.search_timeout_sec} onChange={up('search_timeout_sec')} /></Field>
             <Field label="Jarak maksimum pesanan (km)"><input className="field" type="number" min="1" value={s.max_distance_km} onChange={up('max_distance_km')} /></Field>
-            <Field label="Minimal top up (Rp)"><input className="field" type="number" value={s.min_topup} onChange={up('min_topup')} /></Field>
-            <Field label="Minimal penarikan (Rp)"><input className="field" type="number" value={s.min_withdraw} onChange={up('min_withdraw')} /></Field>
           </div>
-          <Field label="Instruksi top up manual (tampil ke pengguna)"><textarea className="field min-h-24" maxLength={600} value={s.topup_instructions} onChange={up('topup_instructions')} /></Field>
+          <Field label="Instruksi bayar tanggungan (tampil ke driver)"><textarea className="field min-h-24" maxLength={600} value={s.topup_instructions} onChange={up('topup_instructions')} /></Field>
         </section>
 
         <section className="card space-y-4">
@@ -77,6 +76,8 @@ export default function Settings() {
         </section>
         <button className="btn-primary w-full py-3.5 sm:w-auto" disabled={busy}>{busy ? <Spinner /> : 'Simpan pengaturan'}</button>
       </form>
+
+      <PayInfoEditor initial={s} />
 
       <section className="card mx-5 mt-6">
         <div className="mb-4 flex items-center justify-between"><h2 className="text-lg font-bold">Lokasi kampus</h2><button className="btn-soft btn-sm" onClick={() => setEdit({ name: '', category: 'Gedung', lat: s.center_lat, lng: s.center_lng })}><Icon name="plus" size={16} />Tambah</button></div>

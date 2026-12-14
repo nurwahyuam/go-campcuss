@@ -58,7 +58,7 @@ function HeroMap({ center }) {
 const ROLES = [
   { icon: 'user', title: 'Customer', text: 'Pesan ojek, mobil, kirim paket, atau titip beli. Pantau driver langsung di peta.', cta: 'Daftar sebagai customer', to: '/register?role=customer', tone: 'bg-brand text-white', btn: 'btn-sun' },
   { icon: 'bike', title: 'Driver', text: 'Online kapan saja, terima order di sekitar kampus, dan lihat pendapatan harian.', cta: 'Daftar jadi driver', to: '/register?role=driver', tone: 'bg-sun text-ink', btn: 'btn-dark' },
-  { icon: 'shield', title: 'Admin', text: 'Setujui driver, pantau armada di peta live, atur tarif, dan proses saldo.', cta: 'Masuk admin', to: '/login', tone: 'bg-ink text-white', btn: 'btn-sun' },
+  { icon: 'shield', title: 'Admin', text: 'Setujui driver, pantau armada di peta live, atur tarif, dan proses tanggungan driver.', cta: 'Masuk admin', to: '/login', tone: 'bg-ink text-white', btn: 'btn-sun' },
 ]
 
 export default function Landing() {
