@@ -11,8 +11,10 @@ export async function toDataUrl(file, maxSide = 720) {
   g.drawImage(bmp, 0, 0, c.width, c.height)
   const size = (u) => Math.floor(((u.length - u.indexOf(',') - 1) * 3) / 4)
   let url = c.toDataURL('image/png')
-  if (size(url) > MAX_BYTES) url = c.toDataURL('image/jpeg', 0.9)
-  if (size(url) > MAX_BYTES) url = c.toDataURL('image/jpeg', 0.7)
+  for (const q of [0.9, 0.8, 0.7, 0.55, 0.4]) {
+    if (size(url) <= MAX_BYTES) break
+    url = c.toDataURL('image/jpeg', q)
+  }
   if (size(url) > MAX_BYTES) throw new Error('Gambar terlalu besar. Pakai gambar yang lebih kecil.')
   return url
 }

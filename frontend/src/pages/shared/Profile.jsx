@@ -4,6 +4,7 @@ import Icon from '../../components/Icon'
 import { PageHead } from '../../components/Layouts'
 import { Avatar, Field, Spinner, Stars } from '../../components/UI'
 import QrisUpload from '../../components/QrisUpload'
+import DriverDocs from '../../components/DriverDocs'
 import { api } from '../../services/api'
 import { useAuth, useToast } from '../../context/AppContext'
 
@@ -53,6 +54,7 @@ export default function Profile() {
           )}
           <button className="btn-primary w-full" disabled={busy}>{busy ? <Spinner /> : 'Simpan perubahan'}</button>
         </form>
+        {user.role === 'driver' && <DriverDocs />}
         {user.role === 'driver' && <QrisUpload />}
         <button onClick={() => { logout(); nav('/') }} className="btn-danger mt-5 w-full"><Icon name="logout" size={18} />Keluar</button>
       </div>

@@ -19,6 +19,8 @@ export default function Users() {
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [qr, setQr] = useState(null) // { user, image }
+  const [dc, setDc] = useState(null) // driver documents under review
+  const [why, setWhy] = useState('')
   const load = useCallback(() => api(`/admin/users?role=${tab}&q=${encodeURIComponent(q)}`).then(setList).catch(() => setList([])), [tab, q])
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t) }, [load])
   useEvent('admin_refresh', load)
@@ -31,6 +33,26 @@ export default function Users() {
     e.preventDefault(); setBusy(true)
     try { await api(`/admin/users/${adj.id}/adjust`, { method: 'POST', body: { amount: Number(amt), note } }); toast({ title: 'Tanggungan disesuaikan', kind: 'success' }); setAdj(null); setAmt(''); setNote(''); load() }
     catch (x) { toast({ title: x.message, kind: 'error' }) } finally { setBusy(false) }
+  }
+  const openDocs = async (u) => {
+    try { const d = await api(`/admin/users/${u.id}/docs`); setDc({ user: u, ...d }); setWhy('') }
+    catch (x) { toast({ title: 'Gagal memuat dokumen', body: x.message, kind: 'error' }) }
+  }
+  const reviewDoc = async (k, approve) => {
+    setBusy(true)
+    try {
+      await api(`/admin/users/${dc.user.id}/docs/${k}`, { method: 'POST', body: { approve, reason: why } })
+      toast({ title: approve ? 'Dokumen disetujui' : 'Dokumen ditolak', body: approve ? undefined : 'Driver diminta mengunggah ulang.', kind: 'success' })
+      const d = await api(`/admin/users/${dc.user.id}/docs`); setDc({ user: dc.user, ...d }); setWhy(''); load()
+    } catch (x) { toast({ title: 'Gagal', body: x.message, kind: 'error' }) } finally { setBusy(false) }
+  }
+  const approveAll = async () => {
+    setBusy(true)
+    try {
+      for (const k of Object.keys(dc.states).filter((x) => dc.states[x] === 'pending')) await api(`/admin/users/${dc.user.id}/docs/${k}`, { method: 'POST', body: { approve: true } })
+      toast({ title: 'Dokumen disetujui', kind: 'success' })
+      const d = await api(`/admin/users/${dc.user.id}/docs`); setDc({ user: dc.user, ...d }); load()
+    } catch (x) { toast({ title: 'Gagal', body: x.message, kind: 'error' }) } finally { setBusy(false) }
   }
   const openQris = async (u) => {
     try { const d = await api(`/admin/users/${u.id}/qris`); setQr({ user: u, image: d.image, status: d.status }) }
@@ -64,6 +86,9 @@ export default function Users() {
                 <span className="font-semibold capitalize text-ink">{u.role}</span>
                 {u.vehicle && <span>{u.vehicle.model} · {u.vehicle.plate}</span>}
                 {u.role === 'driver' && <span>★ {u.rating ? u.rating.toFixed(1) : '—'}</span>}
+                {u.role === 'driver' && (u.profile_complete ? <span className="chip bg-mint-100 text-mint-700">Dokumen disetujui</span>
+                  : (u.docs_pending || []).length > 0 ? <span className="chip bg-sun-100 text-sun-600">Dokumen menunggu periksa {(u.docs_pending || []).length}</span>
+                  : <span className="chip bg-coral-100 text-coral-700">Dokumen kurang {(u.docs_missing || []).length}</span>)}
                 {u.qris_status && <span className={'chip ' + QR[u.qris_status][1]}>{QR[u.qris_status][0]}</span>}
                 {u.role === 'driver' && <span className={'ml-auto font-bold ' + (u.overdue ? 'text-coral-700' : 'text-ink')}>Tanggungan {idr(u.dues)}{u.overdue ? ' · telat' : ''}</span>}
               </div>
@@ -72,6 +97,7 @@ export default function Users() {
                   {u.status !== 'active' && <button className="btn-primary btn-sm" onClick={() => setStatus(u, 'active')}>{u.status === 'pending' ? 'Setujui' : 'Aktifkan'}</button>}
                   {u.status === 'active' && <button className="btn-danger btn-sm" onClick={() => setStatus(u, 'suspended')}>Tangguhkan</button>}
                   {(u.qris_status === 'pending' || u.qris_status === 'approved') && <button className={u.qris_status === 'pending' ? 'btn-primary btn-sm' : 'btn-ghost btn-sm'} onClick={() => openQris(u)}>{u.qris_status === 'pending' ? 'Periksa QRIS' : 'Lihat QRIS'}</button>}
+                  {u.role === 'driver' && <button className={(u.docs_pending || []).length > 0 ? 'btn-primary btn-sm' : 'btn-soft btn-sm'} onClick={() => openDocs(u)}>Periksa dokumen</button>}
                   {u.role === 'driver' && <button className="btn-ghost btn-sm" onClick={() => setAdj(u)}>Sesuaikan tanggungan</button>}
                 </div>
               )}
@@ -79,6 +105,35 @@ export default function Users() {
           ))}
         </ul>
       )}
+      <Modal open={!!dc} onClose={() => setDc(null)} title={dc ? `Dokumen ${dc.user.name}` : ''}>
+        {dc && (
+          <div className="space-y-4">
+            <p className="text-sm text-mute">Cocokkan nama dan wajah di KTP, KTM, dan {dc.sim_label} dengan foto profil. Driver baru bisa online setelah keempatnya disetujui. Dokumen yang ditolak dihapus dan driver diminta mengunggah ulang.</p>
+            <input className="field" maxLength={200} value={why} onChange={(e) => setWhy(e.target.value)} placeholder="Alasan jika ditolak (opsional), misal: foto buram" aria-label="Alasan penolakan" />
+            {Object.values(dc.states).some((x) => x === 'pending') && <button className="btn-primary w-full" disabled={busy} onClick={approveAll}>{busy ? <Spinner /> : 'Setujui semua yang menunggu'}</button>}
+            <ul className="grid gap-3 sm:grid-cols-2">
+              {[['photo', 'Foto profil'], ['ktp', 'KTP'], ['ktm', 'KTM kampus'], ['sim', dc.sim_label]].map(([k, l]) => {
+                const st = dc.states[k]
+                const chip = { '': ['Belum diunggah', 'bg-white text-mute'], pending: ['Menunggu', 'bg-sun-100 text-sun-600'], approved: ['Disetujui', 'bg-mint-100 text-mint-700'], rejected: ['Ditolak', 'bg-coral-100 text-coral-700'] }[st || '']
+                return (
+                  <li key={k} className="rounded-2xl bg-paper p-2">
+                    <div className="mb-1 flex items-center gap-2 px-1"><p className="text-sm font-bold">{l}</p><span className={'chip ml-auto ' + chip[1]}>{chip[0]}</span></div>
+                    {dc.docs[k] ? (
+                      <>
+                        <a href={dc.docs[k]} target="_blank" rel="noreferrer"><img src={dc.docs[k]} alt={l} className="h-44 w-full rounded-xl bg-white object-contain ring-1 ring-line" /></a>
+                        <div className="mt-2 grid grid-cols-2 gap-2">
+                          <button className="btn-danger btn-sm" disabled={busy} onClick={() => reviewDoc(k, false)}>Tolak</button>
+                          <button className="btn-primary btn-sm" disabled={busy || st === 'approved'} onClick={() => reviewDoc(k, true)}>{st === 'approved' ? 'Disetujui' : 'Setujui'}</button>
+                        </div>
+                      </>
+                    ) : <p className="grid h-44 place-items-center rounded-xl bg-white px-3 text-center text-sm text-mute ring-1 ring-line">{st === 'rejected' ? `Ditolak${dc.reviews[k]?.reason ? `: ${dc.reviews[k].reason}` : ''}. Menunggu unggah ulang.` : 'Belum diunggah'}</p>}
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        )}
+      </Modal>
       <Modal open={!!qr} onClose={() => setQr(null)} title={qr ? `QRIS ${qr.user.name}` : ''}>
         {qr && (
           <div className="space-y-4">
