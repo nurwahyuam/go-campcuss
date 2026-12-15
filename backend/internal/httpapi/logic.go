@@ -124,6 +124,9 @@ func (a *Server) eligibleLocked(o *domain.Order) []*domain.User {
 		if u.Vehicle.Type != sc.Vehicle || time.Since(u.LocUpdated) > 10*time.Minute {
 			continue
 		}
+		if !u.DocsApproved() {
+			continue // documents missing or not yet approved
+		}
 		if u.Overdue(time.Now()) {
 			continue // fee debt past its deadline: no new orders until paid
 		}

@@ -750,3 +750,172 @@ func TestDuesAccruedWhilePendingKeepOwedAndRestartClock(t *testing.T) {
 		t.Fatalf("leftover debt must get a fresh 30 days, has %.1f", days)
 	}
 }
+
+// registerDriver signs up a new motor driver and returns its token and id (account still pending approval).
+func registerDriver(e *env, email string) (string, string) {
+	body := map[string]any{"name": "Driver Baru", "email": email, "phone": "081234567890", "password": "password1", "role": "driver",
+		"vehicle": map[string]any{"type": "motor", "plate": "L 9 XX", "model": "Vario", "color": "Merah"}}
+	var r struct {
+		Token string `json:"token"`
+		User  struct {
+			ID string `json:"id"`
+		} `json:"user"`
+	}
+	if c := e.call("POST", "/auth/register", "", body, &r); c != 201 {
+		e.t.Fatalf("register: %d", c)
+	}
+	return r.Token, r.User.ID
+}
+
+func TestDriverMustCompleteProfileBeforeGoingOnline(t *testing.T) {
+	e := newEnv(t)
+	adm := e.login("admin@test.id", "Admin#12345")
+	cust := e.login("budi@campcuss.id", "Demo#12345")
+	tok, id := registerDriver(e, "baru@test.id")
+	if c := e.call("PATCH", "/admin/users/"+id, adm, map[string]string{"status": "active"}, nil); c != 200 {
+		t.Fatalf("approve driver: %d", c)
+	}
+	online := map[string]any{"online": true, "lat": -7.44, "lng": 112.71}
+
+	var me struct {
+		ProfileComplete bool     `json:"profile_complete"`
+		DocsMissing     []string `json:"docs_missing"`
+		DocsPending     []string `json:"docs_pending"`
+		Online          bool     `json:"online"`
+		SimLabel        string   `json:"sim_label"`
+	}
+	e.call("GET", "/me", tok, nil, &me)
+	if me.ProfileComplete || len(me.DocsMissing) != 4 || me.SimLabel != "SIM C" {
+		t.Fatalf("fresh driver profile: %+v", me)
+	}
+	if c := e.call("POST", "/driver/status", tok, online, nil); c != 403 {
+		t.Fatalf("online without documents: got %d want 403", c)
+	}
+	if c := e.call("PUT", "/driver/docs/passport", tok, map[string]string{"image": tinyPNG}, nil); c != 404 {
+		t.Fatalf("unknown document kind: got %d want 404", c)
+	}
+	if c := e.call("PUT", "/driver/docs/ktp", tok, map[string]string{"image": "data:image/png;base64,AAAA"}, nil); c != 400 {
+		t.Fatalf("fake image: got %d want 400", c)
+	}
+	if c := e.call("PUT", "/driver/docs/ktp", cust, map[string]string{"image": tinyPNG}, nil); c != 403 {
+		t.Fatalf("customer uploading a driver document: got %d want 403", c)
+	}
+	kinds := []string{"photo", "ktp", "ktm", "sim"}
+	for _, k := range kinds {
+		if c := e.call("PUT", "/driver/docs/"+k, tok, map[string]string{"image": tinyPNG}, nil); c != 200 {
+			t.Fatalf("upload %s: %d", k, c)
+		}
+	}
+	// uploaded is not enough: the admin has to approve every document
+	me.DocsMissing, me.DocsPending = nil, nil // omitted JSON fields would keep the old values
+	e.call("GET", "/me", tok, nil, &me)
+	if me.ProfileComplete || len(me.DocsMissing) != 0 || len(me.DocsPending) != 4 {
+		t.Fatalf("after upload: %+v", me)
+	}
+	if c := e.call("POST", "/driver/status", tok, online, nil); c != 403 {
+		t.Fatalf("online with documents still pending: got %d want 403", c)
+	}
+	if c := e.call("POST", "/admin/users/"+id+"/docs/ktp", tok, map[string]any{"approve": true}, nil); c != 403 {
+		t.Fatalf("driver approving own document: got %d want 403", c)
+	}
+	if c := e.call("POST", "/admin/users/"+id+"/docs/passport", adm, map[string]any{"approve": true}, nil); c != 404 {
+		t.Fatalf("review unknown kind: got %d want 404", c)
+	}
+	for i, k := range kinds {
+		if c := e.call("POST", "/admin/users/"+id+"/docs/"+k, adm, map[string]any{"approve": true}, nil); c != 200 {
+			t.Fatalf("approve %s: %d", k, c)
+		}
+		if c := e.call("POST", "/driver/status", tok, online, nil); i < 3 && c != 403 {
+			t.Fatalf("online after %d of 4 approvals: got %d want 403", i+1, c)
+		}
+	}
+	if c := e.call("POST", "/driver/status", tok, online, nil); c != 200 {
+		t.Fatalf("online with all documents approved: %d", c)
+	}
+
+	// the images themselves never ride along on profile responses
+	var raw map[string]any
+	e.call("GET", "/me", tok, nil, &raw)
+	for _, k := range []string{"doc_photo", "doc_ktp", "doc_ktm", "doc_sim"} {
+		if _, leak := raw[k]; leak {
+			t.Fatalf("/me leaks %s", k)
+		}
+	}
+	var users []map[string]any
+	e.call("GET", "/admin/users", adm, nil, &users)
+	for _, u := range users {
+		if _, leak := u["doc_ktp"]; leak {
+			t.Fatal("admin user list leaks documents")
+		}
+	}
+
+	// admin review: view, reject one -> driver goes offline and is blocked until re-upload and re-approval
+	var docs struct {
+		Docs   map[string]string `json:"docs"`
+		States map[string]string `json:"states"`
+	}
+	if c := e.call("GET", "/admin/users/"+id+"/docs", adm, nil, &docs); c != 200 || docs.Docs["ktp"] != tinyPNG || docs.States["ktp"] != "approved" {
+		t.Fatalf("admin docs: %d %+v", c, docs.States)
+	}
+	if c := e.call("GET", "/admin/users/"+id+"/docs", tok, nil, nil); c != 403 {
+		t.Fatalf("driver reading admin docs endpoint: got %d want 403", c)
+	}
+	if c := e.call("POST", "/admin/users/"+id+"/docs/ktm", adm, map[string]any{"approve": false, "reason": "buram"}, nil); c != 200 {
+		t.Fatalf("reject: %d", c)
+	}
+	if c := e.call("POST", "/admin/users/"+id+"/docs/ktm", adm, map[string]any{"approve": false}, nil); c != 409 {
+		t.Fatalf("reject twice: got %d want 409", c)
+	}
+	me.DocsMissing, me.DocsPending = nil, nil
+	e.call("GET", "/me", tok, nil, &me)
+	if me.ProfileComplete || len(me.DocsMissing) != 1 || me.DocsMissing[0] != "ktm" || me.Online {
+		t.Fatalf("after reject: %+v", me)
+	}
+	var own struct {
+		States  map[string]string `json:"states"`
+		Reviews map[string]struct{ Reason string }
+	}
+	e.call("GET", "/driver/docs", tok, nil, &own)
+	if own.States["ktm"] != "rejected" || own.Reviews["ktm"].Reason != "buram" {
+		t.Fatalf("driver must see why: %+v", own)
+	}
+	if c := e.call("POST", "/driver/status", tok, online, nil); c != 403 {
+		t.Fatalf("online after rejection: got %d want 403", c)
+	}
+	// re-upload goes back to pending, not straight to approved
+	e.call("PUT", "/driver/docs/ktm", tok, map[string]string{"image": tinyPNG}, nil)
+	if c := e.call("POST", "/driver/status", tok, online, nil); c != 403 {
+		t.Fatalf("online with re-uploaded document pending: got %d want 403", c)
+	}
+	e.call("POST", "/admin/users/"+id+"/docs/ktm", adm, map[string]any{"approve": true}, nil)
+	if c := e.call("POST", "/driver/status", tok, online, nil); c != 200 {
+		t.Fatalf("online after re-approval: %d", c)
+	}
+	// replacing an approved document needs review again and takes the driver offline
+	e.call("PUT", "/driver/docs/sim", tok, map[string]string{"image": tinyPNG}, nil)
+	me.DocsMissing, me.DocsPending, me.Online = nil, nil, true
+	e.call("GET", "/me", tok, nil, &me)
+	if me.Online || me.ProfileComplete || len(me.DocsPending) != 1 {
+		t.Fatalf("after replacing an approved document: %+v", me)
+	}
+}
+
+func TestDriverWithMissingDocsGetsNoOrders(t *testing.T) {
+	e := newEnv(t)
+	adm := e.login("admin@test.id", "Admin#12345")
+	cust := e.login("budi@campcuss.id", "Demo#12345")
+	drv := e.login("dewi@campcuss.id", "Demo#12345")
+	e.call("POST", "/driver/status", drv, map[string]any{"online": true, "lat": -7.4470, "lng": 112.7189}, nil)
+	did := e.driverID(t, drv)
+	e.call("POST", "/admin/users/"+did+"/docs/sim", adm, map[string]any{"approve": false, "reason": "tidak sesuai"}, nil)
+	var o struct{ ID string }
+	e.call("POST", "/orders", cust, orderBody("cash"), &o)
+	if c := e.call("POST", "/orders/"+o.ID+"/accept", drv, nil, nil); c != 403 {
+		t.Fatalf("accept with a missing document: got %d want 403", c)
+	}
+	var list []map[string]any
+	e.call("GET", "/driver/available", drv, nil, &list)
+	if len(list) != 0 {
+		t.Fatalf("driver with missing docs sees %d offers", len(list))
+	}
+}

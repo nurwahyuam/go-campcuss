@@ -9,6 +9,9 @@ import (
 	"gocampcuss/internal/store"
 )
 
+// demoDoc is a 1x1 PNG standing in for uploaded documents on demo drivers.
+const demoDoc = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+
 // Seed creates the first admin (and optional demo accounts) when the database is empty.
 func (a *Server) Seed() {
 	a.s.Mu.Lock()
@@ -33,6 +36,13 @@ func (a *Server) Seed() {
 			id := store.NewID()
 			u := &domain.User{ID: id, Name: name, Email: email, Phone: phone, Role: role, Status: "active",
 				PassHash: auth.HashPassword("Demo#12345"), Vehicle: veh, CreatedAt: now}
+			if role == domain.RoleDriver { // demo drivers start with complete profiles
+				u.DocPhoto, u.DocKTP, u.DocKTM, u.DocSIM = demoDoc, demoDoc, demoDoc, demoDoc
+				u.DocReview = map[string]domain.DocReview{}
+				for _, k := range domain.DocKinds {
+					u.DocReview[k] = domain.DocReview{Status: "approved"}
+				}
+			}
 			if role == domain.RoleDriver {
 				u.Lat, u.Lng = c.CenterLat+dy, c.CenterLng+dx
 				u.LocUpdated = now

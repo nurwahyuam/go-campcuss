@@ -254,6 +254,10 @@ func (a *Server) handleDriverStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if q.Online {
+		if !u.DocsApproved() {
+			writeErr(w, 403, docsBlockedMsg(u))
+			return
+		}
 		if !geo.ValidLatLng(q.Lat, q.Lng) {
 			writeErr(w, 400, "Lokasi GPS diperlukan untuk online")
 			return
@@ -356,6 +360,10 @@ func (a *Server) handleAccept(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// cash and QRIS go straight to the driver; the fee becomes a debt, which must not be overdue
+	if !d.DocsApproved() {
+		writeErr(w, 403, docsBlockedMsg(d))
+		return
+	}
 	if d.Overdue(time.Now()) {
 		writeErr(w, 402, "Tanggungan biaya layanan sudah jatuh tempo (Rp"+fmtIDR(d.Dues)+"). Bayar dulu di menu Tanggungan.")
 		return
