@@ -95,6 +95,7 @@ export function AppProvider({ children }) {
     return openRealtime((ev) => {
       listeners.current.get(ev.type)?.forEach((fn) => fn(ev.data))
       if (ev.type === 'notify') toast({ title: ev.data.title, body: ev.data.body, kind: ev.data.kind })
+      if (ev.type === 'profile') setUser((u) => (u ? { ...u, docs_missing: ev.data.docs_missing, docs_pending: ev.data.docs_pending, doc_states: ev.data.doc_states, profile_complete: ev.data.profile_complete, sim_label: ev.data.sim_label, online: ev.data.online } : u))
       if (ev.type === 'wallet') setUser((u) => (u ? { ...u, dues: ev.data.dues, due_at: ev.data.due_at, overdue: ev.data.overdue } : u))
     }, setOnline)
   }, [uid, toast])

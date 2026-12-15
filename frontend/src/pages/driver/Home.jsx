@@ -204,6 +204,9 @@ export default function DriverHome() {
               <span className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-full bg-sun-100 text-sun-600"><Icon name="clock" size={26} /></span>
               <h2 className="text-xl font-bold">{user.status === 'suspended' ? 'Akun ditangguhkan' : 'Menunggu persetujuan admin'}</h2>
               <p className="mt-1 text-sm text-mute">{user.status === 'suspended' ? 'Hubungi admin untuk informasi lebih lanjut.' : 'Kamu akan mendapat notifikasi begitu akunmu disetujui, lalu bisa mulai menerima order.'}</p>
+              {user.status === 'pending' && (user.docs_missing || []).length > 0 && (
+                <Link to="/driver/profile#dokumen" className="btn-primary mt-4 inline-flex">Lengkapi foto, KTP, KTM, dan SIM</Link>
+              )}
             </div>
           )}
 
@@ -214,11 +217,20 @@ export default function DriverHome() {
                   <h2 className="text-xl font-bold">{online ? (jobs.length ? `${jobs.length} order di sekitarmu` : 'Menunggu order…') : 'Kamu sedang offline'}</h2>
                   <p className="text-sm text-mute">{online ? 'Tetap buka halaman ini agar lokasimu terkirim.' : 'Online untuk mulai menerima order.'}</p>
                 </div>
-                <button onClick={() => goOnline(!online)} disabled={busy} role="switch" aria-checked={online} aria-label="Status online"
-                  className={'relative h-10 w-[76px] shrink-0 rounded-full transition ' + (online ? 'bg-mint' : 'bg-line')}>
+                <button onClick={() => goOnline(!online)} disabled={busy || (!online && !user.profile_complete)} role="switch" aria-checked={online} aria-label="Status online"
+                  className={'relative h-10 w-[76px] shrink-0 rounded-full transition disabled:cursor-not-allowed disabled:opacity-50 ' + (online ? 'bg-mint' : 'bg-line')}>
                   <span className={'absolute top-1 grid h-8 w-8 place-items-center rounded-full bg-white shadow transition-all ' + (online ? 'left-[40px]' : 'left-1')}>{busy ? <Spinner className="h-4 w-4 text-mute" /> : <Icon name="power" size={16} className={online ? 'text-mint-700' : 'text-mute'} />}</span>
                 </button>
               </div>
+              {!user.profile_complete && ((user.docs_missing || []).length > 0 ? (
+                <Link to="/driver/profile#dokumen" className="mt-3 block rounded-xl bg-coral-100 px-3 py-2 text-xs font-semibold text-coral-700">
+                  Lengkapi profil dulu agar bisa online. Belum diunggah: {(user.docs_missing || []).map((k) => ({ photo: 'foto profil', ktp: 'KTP', ktm: 'KTM', sim: user.sim_label || 'SIM' }[k])).join(', ')}. Ketuk untuk melengkapi.
+                </Link>
+              ) : (
+                <Link to="/driver/profile#dokumen" className="mt-3 block rounded-xl bg-sun-100 px-3 py-2 text-xs font-semibold text-sun-600">
+                  Dokumenmu sedang diperiksa admin. Kamu bisa online setelah semuanya disetujui.
+                </Link>
+              ))}
               {user.overdue ? (
                 <Link to="/driver/wallet" className="mt-3 block rounded-xl bg-coral-100 px-3 py-2 text-xs font-semibold text-coral-700">
                   Tanggungan {idr(user.dues)} sudah jatuh tempo. Kamu tidak menerima order baru sampai dibayar.
