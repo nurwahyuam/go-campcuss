@@ -58,6 +58,11 @@ func migrate(db *sql.DB) error {
 		{"users", "qris_status", "VARCHAR(10) NULL"},
 		{"users", "dues", "BIGINT NOT NULL DEFAULT 0"},
 		{"users", "due_since", "DATETIME(3) NULL"},
+		{"users", "doc_photo", "MEDIUMTEXT NULL"},
+		{"users", "doc_ktp", "MEDIUMTEXT NULL"},
+		{"users", "doc_ktm", "MEDIUMTEXT NULL"},
+		{"users", "doc_sim", "MEDIUMTEXT NULL"},
+		{"users", "doc_review", "TEXT NULL"},
 		{"wallet_requests", "proof", "MEDIUMTEXT NULL"},
 		{"settings", "pay_methods", "TEXT NULL"},
 		{"settings", "pay_qris", "MEDIUMTEXT NULL"},
@@ -120,7 +125,8 @@ func (t table) deleteByKey() string {
 var (
 	tUsers = table{"users", []string{"id", "name", "email", "phone", "role", "status", "pass_hash", "balance",
 		"vehicle_type", "vehicle_plate", "vehicle_model", "vehicle_color", "online", "lat", "lng", "heading",
-		"loc_updated", "active_order", "rating_sum", "rating_count", "created_at", "qris_image", "qris_status", "dues", "due_since"}}
+		"loc_updated", "active_order", "rating_sum", "rating_count", "created_at", "qris_image", "qris_status", "dues", "due_since",
+		"doc_photo", "doc_ktp", "doc_ktm", "doc_sim", "doc_review"}}
 	tOrders = table{"orders", []string{"id", "code", "customer_id", "driver_id", "service",
 		"pickup_lat", "pickup_lng", "pickup_address", "dropoff_lat", "dropoff_lng", "dropoff_address",
 		"distance_km", "duration_min", "fare", "fee", "driver_earning", "payment", "notes", "status",
@@ -167,6 +173,14 @@ func payMethodsJSON(p []domain.PayMethod) any {
 	return string(b)
 }
 
+func docReviewJSON(m map[string]domain.DocReview) any {
+	if len(m) == 0 {
+		return nil
+	}
+	b, _ := json.Marshal(m)
+	return string(b)
+}
+
 func nstr(s string) any {
 	if s == "" {
 		return nil
@@ -201,7 +215,8 @@ func userRow(u *domain.User) row {
 	return row{u.ID, clip(u.Name, 60), clip(u.Email, 120), clip(u.Phone, 20), string(u.Role), clip(u.Status, 16),
 		clip(u.PassHash, 255), u.Balance, vt, vp, vm, vc, u.Online, u.Lat, u.Lng, u.Heading,
 		ntime(u.LocUpdated), nstr(u.ActiveOrder), u.RatingSum, u.RatingCount, tm(u.CreatedAt),
-		nstr(u.QrisImage), nstr(u.QrisStatus), u.Dues, ntimeP(u.DueSince)}
+		nstr(u.QrisImage), nstr(u.QrisStatus), u.Dues, ntimeP(u.DueSince),
+		nstr(u.DocPhoto), nstr(u.DocKTP), nstr(u.DocKTM), nstr(u.DocSIM), docReviewJSON(u.DocReview)}
 }
 
 func orderRow(o *domain.Order) row {
@@ -285,9 +300,10 @@ func (m *MySQL) Load() (*domain.DB, error) {
 		var role string
 		var vt, vp, vm, vc, ao, qi, qs sql.NullString
 		var lu, ds sql.NullTime
+		var dp, dk, dm, dsim, drv sql.NullString
 		if err := r.Scan(&u.ID, &u.Name, &u.Email, &u.Phone, &role, &u.Status, &u.PassHash, &u.Balance,
 			&vt, &vp, &vm, &vc, &u.Online, &u.Lat, &u.Lng, &u.Heading, &lu, &ao,
-			&u.RatingSum, &u.RatingCount, &u.CreatedAt, &qi, &qs, &u.Dues, &ds); err != nil {
+			&u.RatingSum, &u.RatingCount, &u.CreatedAt, &qi, &qs, &u.Dues, &ds, &dp, &dk, &dm, &dsim, &drv); err != nil {
 			return err
 		}
 		u.Role = domain.Role(role)
@@ -299,6 +315,12 @@ func (m *MySQL) Load() (*domain.DB, error) {
 		}
 		u.ActiveOrder = ao.String
 		u.QrisImage, u.QrisStatus = qi.String, qs.String
+		u.DocPhoto, u.DocKTP, u.DocKTM, u.DocSIM = dp.String, dk.String, dm.String, dsim.String
+		if drv.Valid && drv.String != "" {
+			if jerr := json.Unmarshal([]byte(drv.String), &u.DocReview); jerr != nil {
+				return wrap("users", jerr)
+			}
+		}
 		if ds.Valid {
 			t := ds.Time.UTC()
 			u.DueSince = &t

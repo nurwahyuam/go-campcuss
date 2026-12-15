@@ -27,6 +27,8 @@ Error selalu berbentuk `{"error": "pesan"}` dengan status HTTP yang sesuai (400,
 |---|---|---|
 | GET | `/orders` | Riwayat (100 terakhir) |
 | GET | `/wallet` | Driver: `{dues,due_at,overdue,due_days,pending,transactions,requests}`. Tanggungan biaya layanan dan 50 catatan terakhir |
+| GET | `/driver/docs` | Driver: dokumen miliknya `{docs,states,reviews,sim_label}`; `reviews[kind].reason` alasan penolakan |
+| PUT | `/driver/docs/{kind}` | Driver unggah satu dokumen (`photo`, `ktp`, `ktm`, `sim`): `{image}` data URL PNG/JPEG/WebP maks 300 KB. Boleh saat akun masih `pending`. Dokumen masuk status `pending` sampai admin memeriksanya; mengganti dokumen yang sudah disetujui mengembalikannya ke `pending`. Driver tidak bisa online (403) dan tidak menerima order sampai keempatnya `approved`. `/me` memuat `profile_complete` (semua disetujui), `docs_missing`, `docs_pending`, `doc_states`, `sim_label` (SIM C motor, SIM A mobil) |
 | GET | `/wallet/pay-info` | Driver: tujuan pembayaran dari admin `{methods:[{kind,name,number,holder}],qris,instructions}` |
 | POST | `/wallet/pay-dues` | Driver: `{amount,note,proof}` → permintaan bayar tanggungan menunggu admin. `amount` harus sama dengan seluruh tanggungan (lunas sekaligus, tidak bisa dicicil). `proof` = bukti transfer (data URL PNG/JPEG/WebP, maks 300 KB) wajib. 400 jika bukti tidak valid atau nominal tidak sama dengan tanggungan, 409 jika tidak ada tanggungan atau masih ada pembayaran menunggu persetujuan |
 | POST | `/orders/{id}/cancel` | `{reason}`; tidak bisa saat `ongoing` atau `payment` |
@@ -69,6 +71,8 @@ Error selalu berbentuk `{"error": "pesan"}` dengan status HTTP yang sesuai (400,
 | PUT / DELETE | `/driver/qris` | Driver unggah / hapus QRIS sendiri: `{image}` data URL PNG, JPEG, atau WebP, maksimal 300 KB. Status jadi `pending` sampai disetujui admin. 409 bila ada pesanan QRIS aktif |
 | GET / POST | `/admin/users/{id}/qris` | Admin lihat gambar QRIS driver, atau `{approve:bool}` untuk menyetujui / menolak. `GET /config` memuat `qris_available` (ada driver aktif ber-QRIS disetujui) |
 | PUT | `/admin/pay-info` | `{qris,methods}`: QRIS admin (opsional) dan maksimal 10 rekening bank / e-wallet (`kind`: bank, ovo, dana, shopeepay, gopay, other) |
+| GET | `/admin/users/{id}/docs` | Dokumen driver beserta status tiap dokumen, untuk diperiksa admin |
+| POST | `/admin/users/{id}/docs/{kind}` | `{approve,reason}` setujui atau tolak satu dokumen. Ditolak = gambar dihapus dan driver diminta unggah ulang. Driver yang profilnya belum lengkap disetujui dibuat offline |
 | GET | `/admin/requests/{id}/proof` | `{image}` bukti transfer sebuah permintaan. Daftar permintaan hanya memuat `has_proof` |
 | GET | `/admin/requests?status=` | Pembayaran tanggungan dari driver (`type: dues`) |
 | POST | `/admin/requests/{id}/approve` · `/reject` | `{note}` |

@@ -55,6 +55,112 @@ type User struct {
 	// completed order adds its fee here; the driver pays it to the admin. DueSince is when the debt began.
 	Dues     int64      `json:"dues"`
 	DueSince *time.Time `json:"due_since,omitempty"`
+	// drivers: identity documents (image data URLs), never part of PublicUser. A driver cannot go online
+	// until all four are uploaded.
+	DocPhoto string `json:"doc_photo,omitempty"`
+	DocKTP   string `json:"doc_ktp,omitempty"`
+	DocKTM   string `json:"doc_ktm,omitempty"`
+	DocSIM   string `json:"doc_sim,omitempty"`
+	// admin review of each document, by kind. A document with an image but no entry counts as pending.
+	DocReview map[string]DocReview `json:"doc_review,omitempty"`
+}
+
+// DocReview is the admin's verdict on one document.
+type DocReview struct {
+	Status string `json:"status"` // pending | approved | rejected
+	Reason string `json:"reason,omitempty"`
+}
+
+// DocKinds are the documents a driver must provide, in display order.
+var DocKinds = []string{"photo", "ktp", "ktm", "sim"}
+
+// Doc returns a pointer to the stored image for a document kind (nil for an unknown kind).
+func (u *User) Doc(kind string) *string {
+	switch kind {
+	case "photo":
+		return &u.DocPhoto
+	case "ktp":
+		return &u.DocKTP
+	case "ktm":
+		return &u.DocKTM
+	case "sim":
+		return &u.DocSIM
+	}
+	return nil
+}
+
+// DocState is "" (not uploaded), "pending", "approved" or "rejected" (rejected documents have their image removed).
+func (u *User) DocState(kind string) string {
+	img := u.Doc(kind)
+	if img == nil {
+		return ""
+	}
+	if r, ok := u.DocReview[kind]; ok && r.Status == "rejected" && *img == "" {
+		return "rejected"
+	}
+	if *img == "" {
+		return ""
+	}
+	if r, ok := u.DocReview[kind]; ok && r.Status == "approved" {
+		return "approved"
+	}
+	return "pending"
+}
+
+// DocsMissing lists the documents the driver still has to upload (never uploaded, or rejected). Nil for non-drivers.
+func (u *User) DocsMissing() []string {
+	if u.Role != RoleDriver {
+		return nil
+	}
+	var m []string
+	for _, k := range DocKinds {
+		if st := u.DocState(k); st == "" || st == "rejected" {
+			m = append(m, k)
+		}
+	}
+	return m
+}
+
+// DocsPending lists uploaded documents that wait for admin review.
+func (u *User) DocsPending() []string {
+	if u.Role != RoleDriver {
+		return nil
+	}
+	var m []string
+	for _, k := range DocKinds {
+		if u.DocState(k) == "pending" {
+			m = append(m, k)
+		}
+	}
+	return m
+}
+
+// DocsApproved reports whether every required document is uploaded and approved by an admin. Drivers
+// need this to go online or accept orders.
+func (u *User) DocsApproved() bool {
+	for _, k := range DocKinds {
+		if u.DocState(k) != "approved" {
+			return false
+		}
+	}
+	return true
+}
+
+// DocStates maps every kind to its state, for the UI.
+func (u *User) DocStates() map[string]string {
+	m := map[string]string{}
+	for _, k := range DocKinds {
+		m[k] = u.DocState(k)
+	}
+	return m
+}
+
+// SimLabel names the licence class a driver needs for their vehicle.
+func (u *User) SimLabel() string {
+	if u.Vehicle != nil && u.Vehicle.Type == "car" {
+		return "SIM A"
+	}
+	return "SIM C"
 }
 
 // DueDays is how long a driver may carry a fee debt, counted from the first unpaid fee.
@@ -96,6 +202,12 @@ type PublicUser struct {
 	Dues        int64      `json:"dues"`
 	DueAt       *time.Time `json:"due_at,omitempty"`
 	Overdue     bool       `json:"overdue"`
+	// drivers: which required documents are still missing; empty means the profile is complete
+	DocsMissing     []string          `json:"docs_missing,omitempty"` // still to upload (or re-upload)
+	DocsPending     []string          `json:"docs_pending,omitempty"` // uploaded, waiting for the admin
+	DocStates       map[string]string `json:"doc_states,omitempty"`
+	ProfileComplete bool              `json:"profile_complete"` // every document approved
+	SimLabel        string            `json:"sim_label,omitempty"`
 }
 
 func (u *User) Public() PublicUser {
@@ -103,13 +215,19 @@ func (u *User) Public() PublicUser {
 	if u.RatingCount > 0 {
 		r = float64(u.RatingSum) / float64(u.RatingCount)
 	}
-	return PublicUser{
+	pu := PublicUser{
 		ID: u.ID, Name: u.Name, Email: u.Email, Phone: u.Phone, Role: u.Role,
 		Status: u.Status, Balance: u.Balance, Vehicle: u.Vehicle, Online: u.Online,
 		Lat: u.Lat, Lng: u.Lng, ActiveOrder: u.ActiveOrder,
 		Rating: r, RatingCount: u.RatingCount, CreatedAt: u.CreatedAt, QrisStatus: u.QrisStatus,
 		Dues: u.Dues, DueAt: u.DueAt(), Overdue: u.Overdue(time.Now()),
+		DocsMissing: u.DocsMissing(), DocsPending: u.DocsPending(), ProfileComplete: u.Role != RoleDriver || u.DocsApproved(),
 	}
+	if u.Role == RoleDriver {
+		pu.SimLabel = u.SimLabel()
+		pu.DocStates = u.DocStates()
+	}
+	return pu
 }
 
 type Place struct {

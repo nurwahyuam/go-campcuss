@@ -59,7 +59,7 @@ Konsekuensi:
 
 ## Pembaruan skema otomatis
 
-Saat server start, skema lama diperbarui sendiri (aman dijalankan berulang): kolom `orders.paid_at`, `users.qris_image`, `users.qris_status`, `users.dues`, `users.due_since`, `wallet_requests.proof`, `settings.pay_methods`, dan `settings.pay_qris` ditambahkan bila belum ada. User MySQL perlu hak `ALTER` untuk langkah ini.
+Saat server start, skema lama diperbarui sendiri (aman dijalankan berulang): kolom `orders.paid_at`, `users.qris_image`, `users.qris_status`, `users.dues`, `users.due_since`, `wallet_requests.proof`, `settings.pay_methods`, `settings.pay_qris`, serta `users.doc_photo`, `users.doc_ktp`, `users.doc_ktm`, `users.doc_sim`, `users.doc_review` (status pemeriksaan per dokumen, JSON) ditambahkan bila belum ada. User MySQL perlu hak `ALTER` untuk langkah ini.
 
 ## Data lama dari JSON
 

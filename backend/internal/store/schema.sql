@@ -28,6 +28,11 @@ CREATE TABLE IF NOT EXISTS users (
   qris_status   VARCHAR(10)  NULL,
   dues          BIGINT       NOT NULL DEFAULT 0,
   due_since     DATETIME(3)  NULL,
+  doc_photo     MEDIUMTEXT   NULL,
+  doc_ktp       MEDIUMTEXT   NULL,
+  doc_ktm       MEDIUMTEXT   NULL,
+  doc_sim       MEDIUMTEXT   NULL,
+  doc_review    TEXT         NULL,
   PRIMARY KEY (id),
   UNIQUE KEY uq_users_email (email),
   KEY idx_users_role_status (role, status)
