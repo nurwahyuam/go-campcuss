@@ -22,16 +22,18 @@ function iconFor(m) {
  * Imperative Leaflet wrapper.
  * markers: [{id, lat, lng, kind: pickup|drop|me|driver, vehicle, busy, small, label}]
  * route: [[lat,lng],...] planned route (blue)
+ * route2: [[lat,lng],...] second leg (dashed violet), e.g. pickup -> destination
  * trails: [{id, coords:[[lat,lng],...]}] path a driver actually drove (amber, with a start dot)
  * fit: array of {lat,lng} to frame   padding: {top,bottom} px of UI overlays; on desktop `bottom` means the left panel
  */
-export default function MapView({ center, zoom = 16, markers = [], route, fit, padding = {}, onClick, onMove, className = '', controls = false, focus, trails }) {
+export default function MapView({ center, zoom = 16, markers = [], route, fit, padding = {}, onClick, onMove, className = '', controls = false, focus, trails, route2 }) {
   const el = useRef(null)
   const map = useRef(null)
   const layer = useRef(null)
   const markerRefs = useRef(new Map())
   const routeRef = useRef(null)
   const trailRef = useRef(null)
+  const route2Ref = useRef(null)
   const clickRef = useRef(onClick)
   const moveRef = useRef(onMove)
   clickRef.current = onClick
@@ -81,6 +83,17 @@ export default function MapView({ center, zoom = 16, markers = [], route, fit, p
       routeRef.current = g
     }
   }, [route])
+
+  useEffect(() => {
+    if (route2Ref.current) { route2Ref.current.remove(); route2Ref.current = null }
+    if (route2 && route2.length > 1 && map.current) {
+      const g = L.layerGroup()
+      L.polyline(route2, { color: '#fff', weight: 9, opacity: 0.85, lineCap: 'round' }).addTo(g)
+      L.polyline(route2, { color: '#8B5CF6', weight: 5, opacity: 1, dashArray: '2 10', lineCap: 'round', lineJoin: 'round' }).addTo(g)
+      g.addTo(map.current)
+      route2Ref.current = g
+    }
+  }, [route2])
 
   // trails: where the driver has actually been
   const trailSig = trails ? trails.map((t) => `${t.id}:${t.coords.length}`).join('|') : ''

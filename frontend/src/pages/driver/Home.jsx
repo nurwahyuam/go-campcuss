@@ -59,7 +59,6 @@ export default function DriverHome() {
   const [focus, setFocus] = useState(null)
   const posRef = useRef(pos)
   posRef.current = pos
-  const lastRouteFrom = useRef(null)
 
   const online = user.online
   const pending = user.status !== 'active'
@@ -145,19 +144,28 @@ export default function DriverHome() {
   // simulation: tap the map to move the driver
   const onMapClick = (p) => { if (!sim || !online) return; setPos(p); sendLoc(p) }
 
-  // route to the current target
+  // route to the current target (leg 1) and, before the ride starts, pickup -> destination (leg 2)
   const active = order && ['accepted', 'arrived', 'ongoing', 'payment'].includes(order.status) ? order : null
+  const aId = active?.id
+  const aStatus = active?.status
+  const pk = active?.pickup, dp = active?.dropoff
+  const posKey = pos ? `${pos.lat.toFixed(3)},${pos.lng.toFixed(3)}` : '' // refetch roughly every 100 m
   useEffect(() => {
-    if (!active || !pos || active.status === 'payment') { setRoute(null); return }
-    const to = active.status === 'ongoing' ? active.dropoff : active.pickup
-    const key = active.status
-    const last = lastRouteFrom.current
-    if (last && last.key === key && Math.abs(last.lat - pos.lat) + Math.abs(last.lng - pos.lng) < 0.0015) return
-    lastRouteFrom.current = { key, lat: pos.lat, lng: pos.lng }
+    if (!aId || aStatus === 'payment' || !pos) { setRoute(null); return }
+    const to = aStatus === 'ongoing' ? dp : pk
     const ctl = new AbortController()
     getRoute(pos, to, ctl.signal).then((r) => setRoute(r)).catch(() => {})
     return () => ctl.abort()
-  }, [active, pos])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aId, aStatus, posKey])
+  const [leg2, setLeg2] = useState(null)
+  useEffect(() => {
+    if (!aId || !['accepted', 'arrived'].includes(aStatus)) { setLeg2(null); return }
+    const ctl = new AbortController()
+    getRoute(pk, dp, ctl.signal).then((r) => setLeg2(r)).catch(() => {})
+    return () => ctl.abort()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aId, aStatus])
 
   // path actually driven for this order (the server keeps its own copy for the customer and admin)
   const activeId = active?.id
@@ -177,7 +185,7 @@ export default function DriverHome() {
     return m
   }, [active, jobs, pos, online])
   const fit = useMemo(() => {
-    if (active && pos) return [pos, ['ongoing', 'payment'].includes(active.status) ? active.dropoff : active.pickup]
+    if (active && pos) return ['ongoing', 'payment'].includes(active.status) ? [pos, active.dropoff] : [pos, active.pickup, active.dropoff]
     if (jobs.length && pos) return [pos, ...jobs.map((j) => j.pickup)]
     return pos ? [pos] : null
   }, [active, jobs, pos])
@@ -185,7 +193,7 @@ export default function DriverHome() {
   const c = active?.customer
   return (
     <div className="relative h-full">
-      <MapView center={pos || center} zoom={16} markers={markers} route={route?.coords} trails={trails} fit={fit} padding={{ top: 90, bottom: active ? 330 : 300 }} onClick={onMapClick} focus={focus} />
+      <MapView center={pos || center} zoom={16} markers={markers} route={route?.coords} route2={leg2?.coords} trails={trails} fit={fit} padding={{ top: 90, bottom: active ? 330 : 300 }} onClick={onMapClick} focus={focus} />
 
       {/* top bar */}
       <div className="absolute inset-x-0 top-0 z-[900] mx-auto flex max-w-xl items-center gap-3 p-3 lg:mx-0 lg:max-w-[452px] lg:p-4">
