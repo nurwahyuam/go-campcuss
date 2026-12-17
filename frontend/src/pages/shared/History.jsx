@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Icon from '../../components/Icon'
 import { PageHead } from '../../components/Layouts'
+import Pager, { usePaged } from '../../components/Pager'
 import { Empty, Modal, PageLoader, StatusChip, Stars } from '../../components/UI'
 import { api } from '../../services/api'
 import { useAuth, useEvent } from '../../context/AppContext'
@@ -37,6 +38,7 @@ export default function History({ base }) {
   const nav = useNavigate()
   const [list, setList] = useState(null)
   const [sel, setSel] = useState(null)
+  const pg = usePaged(list, 10)
   const load = () => api('/orders').then(setList).catch(() => setList([]))
   useEffect(() => { load() }, [])
   useEvent('order', load)
@@ -50,7 +52,7 @@ export default function History({ base }) {
           action={user.role === 'customer' && <button className="btn-primary" onClick={() => nav('/app')}>Pesan sekarang</button>} />
       ) : (
         <ul className="space-y-3 px-4">
-          {list.map((o) => (
+          {pg.items.map((o) => (
             <li key={o.id}>
               <button onClick={() => (o.status !== 'completed' && o.status !== 'cancelled' && user.role === 'customer' ? nav(`${base}/order/${o.id}`) : setSel(o))}
                 className="flex w-full items-center gap-3 rounded-3xl bg-white p-4 text-left ring-1 ring-line transition hover:ring-brand/40">
@@ -66,6 +68,7 @@ export default function History({ base }) {
           ))}
         </ul>
       )}
+      {list.length > 0 && <div className="px-4"><Pager pg={pg} /></div>}
       <Modal open={!!sel} onClose={() => setSel(null)} title={sel ? `Pesanan ${sel.code}` : ''}>
         {sel && <OrderDetail o={sel} role={user.role} />}
       </Modal>

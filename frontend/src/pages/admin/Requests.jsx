@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import Icon from '../../components/Icon'
 import { PageHead } from '../../components/Layouts'
+import Pager, { usePaged } from '../../components/Pager'
 import { Avatar, Empty, Modal, PageLoader, Spinner } from '../../components/UI'
 import { api } from '../../services/api'
 import { useEvent, useToast } from '../../context/AppContext'
@@ -25,6 +26,7 @@ export default function Requests() {
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [view, setView] = useState(null) // request whose proof is open
+  const pg = usePaged(list, 10, tab)
   const load = useCallback(() => api('/admin/requests' + (tab ? `?status=${tab}` : '')).then(setList).catch(() => setList([])), [tab])
   useEffect(() => { setList(null); load() }, [load])
   useEvent('admin_refresh', load)
@@ -40,7 +42,7 @@ export default function Requests() {
       <div className="mb-4 flex gap-2 px-5" role="tablist">{TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={'rounded-full px-4 py-2 text-sm font-bold transition ' + (tab === k ? 'bg-ink text-white' : 'bg-white text-mute ring-1 ring-line')}>{l}</button>)}</div>
       {!list ? <PageLoader /> : list.length === 0 ? <Empty icon="wallet" title="Tidak ada permintaan" text="Pembayaran tanggungan dari driver akan muncul di sini." /> : (
         <ul className="space-y-3 px-5">
-          {list.map((r) => (
+          {pg.items.map((r) => (
             <li key={r.id} className="card !p-4">
               <div className="flex flex-wrap items-center gap-3">
                 <Avatar name={r.user_name} tone={r.user_role === 'driver' ? 'sun' : 'brand'} />
@@ -65,6 +67,7 @@ export default function Requests() {
           ))}
         </ul>
       )}
+      {list && list.length > 0 && <div className="px-5"><Pager pg={pg} /></div>}
       <Modal open={!!view} onClose={() => setView(null)} title={view ? `Bukti dari ${view.user_name} · ${idr(view.amount)}` : ''}>
         {view && <Proof id={view.id} />}
       </Modal>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { PageHead } from '../../components/Layouts'
+import Pager, { usePaged } from '../../components/Pager'
 import { Confirm, Empty, Modal, PageLoader, StatusChip } from '../../components/UI'
 import { OrderDetail } from '../shared/History'
 import { api } from '../../services/api'
@@ -14,6 +15,7 @@ export default function Orders() {
   const [list, setList] = useState(null)
   const [sel, setSel] = useState(null)
   const [cancel, setCancel] = useState(null)
+  const pg = usePaged(list, 15, tab)
   const load = useCallback(() => api('/admin/orders' + (tab ? `?status=${tab}` : '')).then(setList).catch(() => setList([])), [tab])
   useEffect(() => { setList(null); load() }, [load])
   useEvent('admin_refresh', load)
@@ -37,7 +39,7 @@ export default function Orders() {
           <table className="w-full min-w-[760px]">
             <thead className="border-b border-line"><tr><th className="th">Kode</th><th className="th">Waktu</th><th className="th">Customer</th><th className="th">Driver</th><th className="th">Rute</th><th className="th">Tarif</th><th className="th">Status</th></tr></thead>
             <tbody className="divide-y divide-line">
-              {list.map((o) => (
+              {pg.items.map((o) => (
                 <tr key={o.id} onClick={() => setSel(o)} className="cursor-pointer hover:bg-paper">
                   <td className="td font-bold">{o.code}</td>
                   <td className="td text-mute">{dateTime(o.created_at)}</td>
@@ -52,6 +54,7 @@ export default function Orders() {
           </table>
         </div>
       )}
+      {list && list.length > 0 && <div className="px-5"><Pager pg={pg} /></div>}
       <Modal open={!!sel} onClose={() => setSel(null)} title={sel ? `Pesanan ${sel.code}` : ''}>
         {sel && (
           <>
