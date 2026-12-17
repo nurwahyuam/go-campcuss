@@ -7,7 +7,6 @@ import { api } from '../../services/api'
 import { useAuth, useEvent, useToast } from '../../context/AppContext'
 import { getRoute, haversine } from '../../services/geo'
 import { idr, km as fmtKm, payLabel } from '../../utils/format'
-import { addPoint } from '../../utils/trail'
 
 const STEPS = ['accepted', 'arrived', 'ongoing', 'payment', 'completed']
 const COPY = {
@@ -25,7 +24,6 @@ export default function Track() {
   const [o, setO] = useState(null)
   const [gone, setGone] = useState(false)
   const [driverPos, setDriverPos] = useState(null)
-  const [trail, setTrail] = useState([])
   const [route, setRoute] = useState(null)
   const [eta, setEta] = useState(null)
   const [confirm, setConfirm] = useState(false)
@@ -37,12 +35,11 @@ export default function Track() {
   const [payee, setPayee] = useState('')
   const lastRouteFrom = useRef(null)
 
-  useEffect(() => { api(`/orders/${id}`).then((x) => { setO(x); setTrail(x.trail || []) }).catch(() => setGone(true)) }, [id])
+  useEffect(() => { api(`/orders/${id}`).then((x) => { setO(x) }).catch(() => setGone(true)) }, [id])
   useEvent('order', (d) => { if (d.id === id) { setO(d); refresh() } })
   useEvent('driver_loc', (d) => {
     if (d.order_id !== id) return
     setDriverPos({ lat: d.lat, lng: d.lng })
-    setTrail((t) => addPoint(t, d.lat, d.lng))
   })
 
   useEffect(() => {
@@ -86,16 +83,12 @@ export default function Track() {
     if (dPos && ['accepted', 'arrived', 'ongoing', 'payment'].includes(status)) m.push({ id: 'v', kind: 'driver', vehicle: o.driver?.vehicle?.type, busy: true, lat: dPos.lat, lng: dPos.lng })
     return m
   }, [o, dPos, status])
-  const trails = useMemo(() => (trail.length > 1 ? [{ id: 'driver', coords: trail }] : undefined), [trail])
   const fit = useMemo(() => {
     if (!o) return null
-    // include up to ~30 points of the driven path so the whole trail stays in view
-    const step = Math.max(1, Math.ceil(trail.length / 30))
-    const seen = trail.filter((_, i) => i % step === 0).map(([lat, lng]) => ({ lat, lng }))
-    if (dPos && ['accepted', 'arrived'].includes(status)) return [dPos, o.pickup, ...seen]
-    if (dPos && (status === 'ongoing' || status === 'payment')) return [dPos, o.dropoff, ...seen]
+    if (dPos && ['accepted', 'arrived'].includes(status)) return [dPos, o.pickup]
+    if (dPos && (status === 'ongoing' || status === 'payment')) return [dPos, o.dropoff]
     return [o.pickup, o.dropoff]
-  }, [o, dPos, status, trail])
+  }, [o, dPos, status])
 
   const markPaid = async () => {
     setBusy(true)
@@ -125,13 +118,8 @@ export default function Track() {
 
   return (
     <div className="relative h-full">
-      <MapView center={o.pickup} zoom={16} markers={markers} route={route} trails={trails} fit={fit} padding={{ top: 40, bottom: 330 }} />
+      <MapView center={o.pickup} zoom={16} markers={markers} route={route} fit={fit} padding={{ top: 40, bottom: 330 }} />
       <button onClick={() => nav('/app')} className="absolute left-3 top-3 z-[800] grid h-11 w-11 place-items-center rounded-2xl bg-white shadow-lift" aria-label="Kembali ke beranda"><Icon name="left" /></button>
-      {trails && (
-        <div className="absolute left-16 top-3 z-[800] flex h-11 items-center gap-2 rounded-2xl bg-white px-3.5 text-sm font-semibold shadow-lift">
-          <span className="h-1.5 w-6 rounded-full bg-sun" aria-hidden="true" />Jalur yang dilalui driver
-        </div>
-      )}
 
       <Sheet className={status === 'payment' ? 'max-h-[88dvh] overflow-y-auto' : ''}>
         <div className="p-5 pt-3">
