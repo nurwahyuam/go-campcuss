@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { PageHead } from '../../components/Layouts'
+import Pager, { usePaged } from '../../components/Pager'
 import { Avatar, Empty, Field, Modal, PageLoader, Spinner } from '../../components/UI'
 import { api } from '../../services/api'
 import { useEvent, useToast } from '../../context/AppContext'
@@ -21,6 +22,7 @@ export default function Users() {
   const [qr, setQr] = useState(null) // { user, image }
   const [dc, setDc] = useState(null) // driver documents under review
   const [why, setWhy] = useState('')
+  const pg = usePaged(list, 12, tab + '|' + q)
   const load = useCallback(() => api(`/admin/users?role=${tab}&q=${encodeURIComponent(q)}`).then(setList).catch(() => setList([])), [tab, q])
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t) }, [load])
   useEvent('admin_refresh', load)
@@ -72,7 +74,7 @@ export default function Users() {
       </div>
       {!list ? <PageLoader /> : list.length === 0 ? <Empty icon="users" title="Tidak ada pengguna" text="Coba ubah filter atau kata kunci." /> : (
         <ul className="grid gap-3 px-5 md:grid-cols-2">
-          {list.map((u) => (
+          {pg.items.map((u) => (
             <li key={u.id} className="card !p-4">
               <div className="flex items-center gap-3">
                 <Avatar name={u.name} tone={u.role === 'driver' ? 'sun' : u.role === 'admin' ? 'ink' : 'brand'} />
@@ -105,6 +107,7 @@ export default function Users() {
           ))}
         </ul>
       )}
+      {list && list.length > 0 && <div className="px-5"><Pager pg={pg} /></div>}
       <Modal open={!!dc} onClose={() => setDc(null)} title={dc ? `Dokumen ${dc.user.name}` : ''}>
         {dc && (
           <div className="space-y-4">

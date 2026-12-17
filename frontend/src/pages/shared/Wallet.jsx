@@ -7,6 +7,7 @@ import { useConfig, useEvent, useToast } from '../../context/AppContext'
 import { dateTime, idr } from '../../utils/format'
 import { toDataUrl } from '../../utils/image'
 import { KINDS } from '../../components/PayInfoEditor'
+import Pager, { usePaged } from '../../components/Pager'
 
 const REQ = { pending: ['Menunggu admin', 'bg-sun-100 text-sun-600'], approved: ['Disetujui', 'bg-mint-100 text-mint-700'], rejected: ['Ditolak', 'bg-coral-100 text-coral-700'] }
 const dayMs = 86400000
@@ -22,6 +23,8 @@ export default function Wallet() {
   const [info, setInfo] = useState(null)
   const [proof, setProof] = useState('')
   const file = useRef(null)
+  const reqPg = usePaged(data?.requests, 5)
+  const txPg = usePaged(data?.transactions, 10)
   const load = () => api('/wallet').then(setData).catch(() => {})
   useEffect(() => { load() }, [])
   useEvent('wallet', load)
@@ -76,7 +79,7 @@ export default function Wallet() {
           <section className="mt-6">
             <h2 className="mb-2 text-lg font-bold">Pembayaran yang kamu kirim</h2>
             <ul className="space-y-2">
-              {data.requests.map((r) => (
+              {reqPg.items.map((r) => (
                 <li key={r.id} className="flex items-center gap-3 rounded-2xl bg-white p-3 ring-1 ring-line">
                   <span className="grid h-10 w-10 place-items-center rounded-xl bg-paper text-ink"><Icon name="up" size={18} /></span>
                   <div className="min-w-0 flex-1"><p className="text-sm font-bold">{idr(r.amount)}</p><p className="truncate text-xs text-mute">{dateTime(r.created_at)}{r.resolve_note ? ` · ${r.resolve_note}` : ''}</p></div>
@@ -84,11 +87,13 @@ export default function Wallet() {
                 </li>
               ))}
             </ul>
+            <Pager pg={reqPg} />
           </section>
         )}
         <section className="mt-6">
           <h2 className="mb-1 text-lg font-bold">Riwayat tanggungan</h2>
-          <div className="rounded-3xl bg-white px-4 ring-1 ring-line"><TxList txs={data.transactions} debt /></div>
+          <div className="rounded-3xl bg-white px-4 ring-1 ring-line"><TxList txs={txPg.items} debt /></div>
+          <Pager pg={txPg} />
         </section>
       </div>
 
