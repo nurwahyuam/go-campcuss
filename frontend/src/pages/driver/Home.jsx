@@ -7,7 +7,6 @@ import { Link } from 'react-router-dom'
 import { useAuth, useConfig, useEvent, useToast } from '../../context/AppContext'
 import { getPosition, getRoute } from '../../services/geo'
 import { dateTime, idr, km as fmtKm, payLabel, SERVICE_ICON } from '../../utils/format'
-import { addPoint } from '../../utils/trail'
 
 const NEXT = {
   accepted: { to: 'arrived', label: 'Saya sudah tiba di titik jemput', icon: 'pin' },
@@ -53,7 +52,6 @@ export default function DriverHome() {
   const [jobs, setJobs] = useState([])
   const [order, setOrder] = useState(null)
   const [route, setRoute] = useState(null)
-  const [trail, setTrail] = useState([])
   const [busy, setBusy] = useState(false)
   const [confirm, setConfirm] = useState(null) // 'complete' | 'cancel'
   const [focus, setFocus] = useState(null)
@@ -66,7 +64,7 @@ export default function DriverHome() {
   // ---- active order
   useEffect(() => {
     if (!user.active_order) { setOrder(null); return }
-    api(`/orders/${user.active_order}`).then((o) => { setOrder(o); setTrail(o.trail || []) }).catch(() => setOrder(null))
+    api(`/orders/${user.active_order}`).then((o) => { setOrder(o) }).catch(() => setOrder(null))
   }, [user.active_order])
   useEvent('order', (o) => {
     if (o.driver_id !== user.id && order?.id !== o.id) return
@@ -144,36 +142,20 @@ export default function DriverHome() {
   // simulation: tap the map to move the driver
   const onMapClick = (p) => { if (!sim || !online) return; setPos(p); sendLoc(p) }
 
-  // route to the current target (leg 1) and, before the ride starts, pickup -> destination (leg 2)
+  // route to the current target: pickup while fetching the passenger, destination only once the ride has started
   const active = order && ['accepted', 'arrived', 'ongoing', 'payment'].includes(order.status) ? order : null
   const aId = active?.id
   const aStatus = active?.status
   const pk = active?.pickup, dp = active?.dropoff
   const posKey = pos ? `${pos.lat.toFixed(3)},${pos.lng.toFixed(3)}` : '' // refetch roughly every 100 m
   useEffect(() => {
-    if (!aId || aStatus === 'payment' || !pos) { setRoute(null); return }
+    if (!aId || aStatus === 'payment' || aStatus === 'arrived' || !pos) { setRoute(null); return }
     const to = aStatus === 'ongoing' ? dp : pk
     const ctl = new AbortController()
     getRoute(pos, to, ctl.signal).then((r) => setRoute(r)).catch(() => {})
     return () => ctl.abort()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aId, aStatus, posKey])
-  const [leg2, setLeg2] = useState(null)
-  useEffect(() => {
-    if (!aId || !['accepted', 'arrived'].includes(aStatus)) { setLeg2(null); return }
-    const ctl = new AbortController()
-    getRoute(pk, dp, ctl.signal).then((r) => setLeg2(r)).catch(() => {})
-    return () => ctl.abort()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [aId, aStatus])
-
-  // path actually driven for this order (the server keeps its own copy for the customer and admin)
-  const activeId = active?.id
-  useEffect(() => {
-    if (!activeId) { setTrail([]); return }
-    if (pos) setTrail((t) => addPoint(t, pos.lat, pos.lng))
-  }, [activeId, pos])
-  const trails = useMemo(() => (trail.length > 1 ? [{ id: 'me', coords: trail }] : undefined), [trail])
 
   const markers = useMemo(() => {
     const m = []
@@ -185,7 +167,7 @@ export default function DriverHome() {
     return m
   }, [active, jobs, pos, online])
   const fit = useMemo(() => {
-    if (active && pos) return ['ongoing', 'payment'].includes(active.status) ? [pos, active.dropoff] : [pos, active.pickup, active.dropoff]
+    if (active && pos) return ['ongoing', 'payment'].includes(active.status) ? [pos, active.dropoff] : [pos, active.pickup]
     if (jobs.length && pos) return [pos, ...jobs.map((j) => j.pickup)]
     return pos ? [pos] : null
   }, [active, jobs, pos])
@@ -193,7 +175,7 @@ export default function DriverHome() {
   const c = active?.customer
   return (
     <div className="relative h-full">
-      <MapView center={pos || center} zoom={16} markers={markers} route={route?.coords} route2={leg2?.coords} trails={trails} fit={fit} padding={{ top: 90, bottom: active ? 330 : 300 }} onClick={onMapClick} focus={focus} />
+      <MapView center={pos || center} zoom={16} markers={markers} route={route?.coords} fit={fit} padding={{ top: 90, bottom: active ? 330 : 300 }} onClick={onMapClick} focus={focus} />
 
       {/* top bar */}
       <div className="absolute inset-x-0 top-0 z-[900] mx-auto flex max-w-xl items-center gap-3 p-3 lg:mx-0 lg:max-w-[452px] lg:p-4">
