@@ -44,11 +44,11 @@ export default function Dashboard() {
         <div className="card">
           <h2 className="mb-1 text-lg font-bold">Pesanan 7 hari terakhir</h2>
           <p className="mb-5 text-sm text-mute">Jumlah pesanan yang dibuat per hari.</p>
-          <div className="flex h-44 items-end gap-3" role="img" aria-label="Grafik pesanan 7 hari">
+          <div className="flex items-end gap-3" role="img" aria-label="Grafik pesanan 7 hari">
             {s.week.map((d, i) => (
               <div key={i} className="flex flex-1 flex-col items-center gap-2">
                 <span className="text-xs font-bold text-mute">{d.orders}</span>
-                <div className="flex w-full flex-1 items-end"><div className={'w-full rounded-t-xl ' + (i === 6 ? 'bg-brand' : 'bg-brand-200')} style={{ height: Math.max(4, (d.orders / max) * 100) + '%' }} /></div>
+                <div className="flex h-32 w-full items-end"><div className={'w-full rounded-t-xl ' + (i === 6 ? 'bg-brand' : 'bg-brand-200')} style={{ height: Math.max(4, Math.round((d.orders / max) * 128)) + 'px' }} /></div>
                 <span className="text-xs font-semibold text-mute">{d.label}</span>
               </div>
             ))}

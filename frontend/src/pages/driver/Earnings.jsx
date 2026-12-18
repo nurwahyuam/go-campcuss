@@ -27,11 +27,11 @@ export default function Earnings() {
         </div>
         <div className="card">
           <h2 className="mb-4 text-lg font-bold">7 hari terakhir</h2>
-          <div className="flex h-36 items-end gap-2" role="img" aria-label="Grafik pendapatan 7 hari">
+          <div className="flex items-end gap-2" role="img" aria-label="Grafik pendapatan 7 hari">
             {s.week.map((d, i) => (
               <div key={d.date} className="flex flex-1 flex-col items-center gap-2">
-                <div className="flex w-full flex-1 items-end">
-                  <div className={'w-full rounded-t-xl ' + (i === 6 ? 'bg-brand' : 'bg-brand-200')} style={{ height: Math.max(4, (d.earning / max) * 100) + '%' }} title={idr(d.earning)} />
+                <div className="flex h-28 w-full items-end">
+                  <div className={'w-full rounded-t-xl ' + (i === 6 ? 'bg-brand' : 'bg-brand-200')} style={{ height: Math.max(4, Math.round((d.earning / max) * 112)) + 'px' }} title={idr(d.earning)} />
                 </div>
                 <span className="text-[11px] font-semibold text-mute">{d.label}</span>
               </div>
