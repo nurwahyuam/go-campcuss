@@ -34,7 +34,7 @@ export default function PayInfoEditor({ initial }) {
   }
 
   return (
-    <section className="card mx-5 mt-6" aria-labelledby="pay-h">
+    <section className="card" aria-labelledby="pay-h">
       <h2 id="pay-h" className="text-lg font-bold">Tujuan pembayaran tanggungan</h2>
       <p className="mt-1 text-sm text-mute">Driver melihat ini saat membayar tanggungan, lalu mengunggah bukti transfernya untuk kamu periksa.</p>
       <div className="mt-4 flex flex-wrap items-center gap-5">
