@@ -36,6 +36,9 @@ func (a *Server) Seed() {
 			id := store.NewID()
 			u := &domain.User{ID: id, Name: name, Email: email, Phone: phone, Role: role, Status: "active",
 				PassHash: auth.HashPassword("Demo#12345"), Vehicle: veh, CreatedAt: now}
+			if role == domain.RoleCustomer {
+				u.Avatar = demoDoc
+			}
 			if role == domain.RoleDriver { // demo drivers start with complete profiles
 				u.DocPhoto, u.DocKTP, u.DocKTM, u.DocSIM = demoDoc, demoDoc, demoDoc, demoDoc
 				u.DocReview = map[string]domain.DocReview{}

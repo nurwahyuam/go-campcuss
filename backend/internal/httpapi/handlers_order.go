@@ -73,6 +73,10 @@ func (a *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	a.s.Mu.Lock()
 	defer a.s.Mu.Unlock()
+	if c := a.s.DB.Users[uid(r)]; c != nil && c.Avatar == "" {
+		writeErr(w, 403, "Unggah foto profil dulu di menu Akun sebelum memesan")
+		return
+	}
 	sc, ok := a.service(q.Service)
 	if !ok || !sc.Enabled {
 		writeErr(w, 400, "Layanan tidak tersedia")
@@ -270,7 +274,7 @@ func (a *Server) handleDriverStatus(w http.ResponseWriter, r *http.Request) {
 	u.Online = q.Online
 	a.s.MarkDirty()
 	a.hub.ToRole(realtime.Event{Type: "admin_refresh", Data: "live"}, domain.RoleAdmin)
-	writeJSON(w, 200, u.Public())
+	writeJSON(w, 200, u.Self())
 }
 
 func (a *Server) handleDriverLocation(w http.ResponseWriter, r *http.Request) {
@@ -291,7 +295,10 @@ func (a *Server) handleDriverLocation(w http.ResponseWriter, r *http.Request) {
 	u := a.s.DB.Users[uid(r)]
 	u.Lat, u.Lng, u.Heading, u.LocUpdated = q.Lat, q.Lng, q.Heading, time.Now()
 	if o := a.s.DB.Orders[u.ActiveOrder]; o != nil && o.DriverID == u.ID && isActive(o.Status) {
-		a.trails.add(o.ID, q.Lat, q.Lng)
+		// the trail is only for the pickup leg; once the ride starts it is gone
+		if o.Status == domain.StAccepted || o.Status == domain.StArrived {
+			a.trails.add(o.ID, q.Lat, q.Lng)
+		}
 		a.hub.ToUsers(realtime.Event{Type: "driver_loc", Data: map[string]any{
 			"order_id": o.ID, "lat": q.Lat, "lng": q.Lng, "heading": q.Heading}}, o.CustomerID)
 	}
@@ -400,6 +407,7 @@ func (a *Server) handleAdvance(w http.ResponseWriter, r *http.Request) {
 		a.notifyLocked(o.CustomerID, "Driver sudah tiba", "Driver menunggu di titik jemput.", "info")
 	case q.Status == domain.StOngoing && o.Status == domain.StArrived:
 		o.Status, o.StartedAt = domain.StOngoing, &now
+		a.trails.clear(o.ID)
 		a.notifyLocked(o.CustomerID, "Perjalanan dimulai", "Selamat jalan, hati-hati!", "info")
 	case q.Status == domain.StPayment && o.Status == domain.StOngoing && o.Payment == "qris":
 		// arrived at the destination: the customer now pays the QRIS

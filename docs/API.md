@@ -17,9 +17,10 @@ Error selalu berbentuk `{"error": "pesan"}` dengan status HTTP yang sesuai (400,
 | Method | Path | Keterangan |
 |---|---|---|
 | GET / PATCH | `/me` | Profil sendiri (nama, HP, kendaraan untuk driver) |
+| PUT | `/me/avatar` | Customer: `{image}` foto profil (data URL PNG/JPEG/WebP maks 300 KB). Customer tanpa foto tidak bisa memesan (403 di `POST /orders`). Driver memakai dokumen `photo` sebagai foto akun. `/me` memuat `has_avatar` dan `avatar` (hanya untuk diri sendiri) |
 | POST | `/events/ticket` | Tiket sekali pakai (30 detik) untuk membuka stream |
 | GET | `/events?ticket=…` | Stream Server-Sent Events |
-| GET | `/orders/{id}` | Detail pesanan (hanya pihak terkait dan admin). Menyertakan `trail`: `[[lat,lng],...]` jalur yang benar-benar dilalui driver (titik dengan jarak minimal 5 m, maks 3000). Disimpan di memori server, hilang saat restart, dan dibuang 24 jam setelah pesanan dibuat. Tidak ada di `GET /orders` (daftar) |
+| GET | `/orders/{id}` | Detail pesanan (hanya pihak terkait dan admin). Menyertakan `trail`: `[[lat,lng],...]` jalur yang benar-benar dilalui driver (titik dengan jarak minimal 5 m, maks 3000). Hanya direkam selama fase penjemputan (`accepted`, `arrived`); begitu perjalanan dimulai (`ongoing`) jejaknya dihapus dan tidak direkam lagi. Disimpan di memori server, hilang saat restart, dan dibuang 24 jam setelah pesanan dibuat. Tidak ada di `GET /orders` (daftar) |
 
 ## Customer dan driver
 

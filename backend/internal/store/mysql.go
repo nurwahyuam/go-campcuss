@@ -63,6 +63,7 @@ func migrate(db *sql.DB) error {
 		{"users", "doc_ktm", "MEDIUMTEXT NULL"},
 		{"users", "doc_sim", "MEDIUMTEXT NULL"},
 		{"users", "doc_review", "TEXT NULL"},
+		{"users", "avatar", "MEDIUMTEXT NULL"},
 		{"wallet_requests", "proof", "MEDIUMTEXT NULL"},
 		{"settings", "pay_methods", "TEXT NULL"},
 		{"settings", "pay_qris", "MEDIUMTEXT NULL"},
@@ -126,7 +127,7 @@ var (
 	tUsers = table{"users", []string{"id", "name", "email", "phone", "role", "status", "pass_hash", "balance",
 		"vehicle_type", "vehicle_plate", "vehicle_model", "vehicle_color", "online", "lat", "lng", "heading",
 		"loc_updated", "active_order", "rating_sum", "rating_count", "created_at", "qris_image", "qris_status", "dues", "due_since",
-		"doc_photo", "doc_ktp", "doc_ktm", "doc_sim", "doc_review"}}
+		"doc_photo", "doc_ktp", "doc_ktm", "doc_sim", "doc_review", "avatar"}}
 	tOrders = table{"orders", []string{"id", "code", "customer_id", "driver_id", "service",
 		"pickup_lat", "pickup_lng", "pickup_address", "dropoff_lat", "dropoff_lng", "dropoff_address",
 		"distance_km", "duration_min", "fare", "fee", "driver_earning", "payment", "notes", "status",
@@ -216,7 +217,7 @@ func userRow(u *domain.User) row {
 		clip(u.PassHash, 255), u.Balance, vt, vp, vm, vc, u.Online, u.Lat, u.Lng, u.Heading,
 		ntime(u.LocUpdated), nstr(u.ActiveOrder), u.RatingSum, u.RatingCount, tm(u.CreatedAt),
 		nstr(u.QrisImage), nstr(u.QrisStatus), u.Dues, ntimeP(u.DueSince),
-		nstr(u.DocPhoto), nstr(u.DocKTP), nstr(u.DocKTM), nstr(u.DocSIM), docReviewJSON(u.DocReview)}
+		nstr(u.DocPhoto), nstr(u.DocKTP), nstr(u.DocKTM), nstr(u.DocSIM), docReviewJSON(u.DocReview), nstr(u.Avatar)}
 }
 
 func orderRow(o *domain.Order) row {
@@ -300,10 +301,10 @@ func (m *MySQL) Load() (*domain.DB, error) {
 		var role string
 		var vt, vp, vm, vc, ao, qi, qs sql.NullString
 		var lu, ds sql.NullTime
-		var dp, dk, dm, dsim, drv sql.NullString
+		var dp, dk, dm, dsim, drv, av sql.NullString
 		if err := r.Scan(&u.ID, &u.Name, &u.Email, &u.Phone, &role, &u.Status, &u.PassHash, &u.Balance,
 			&vt, &vp, &vm, &vc, &u.Online, &u.Lat, &u.Lng, &u.Heading, &lu, &ao,
-			&u.RatingSum, &u.RatingCount, &u.CreatedAt, &qi, &qs, &u.Dues, &ds, &dp, &dk, &dm, &dsim, &drv); err != nil {
+			&u.RatingSum, &u.RatingCount, &u.CreatedAt, &qi, &qs, &u.Dues, &ds, &dp, &dk, &dm, &dsim, &drv, &av); err != nil {
 			return err
 		}
 		u.Role = domain.Role(role)
@@ -316,6 +317,7 @@ func (m *MySQL) Load() (*domain.DB, error) {
 		u.ActiveOrder = ao.String
 		u.QrisImage, u.QrisStatus = qi.String, qs.String
 		u.DocPhoto, u.DocKTP, u.DocKTM, u.DocSIM = dp.String, dk.String, dm.String, dsim.String
+		u.Avatar = av.String
 		if drv.Valid && drv.String != "" {
 			if jerr := json.Unmarshal([]byte(drv.String), &u.DocReview); jerr != nil {
 				return wrap("users", jerr)

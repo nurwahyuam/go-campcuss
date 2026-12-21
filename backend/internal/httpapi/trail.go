@@ -36,6 +36,13 @@ func (t *trailStore) add(orderID string, lat, lng float64) {
 	t.pts[orderID] = append(cur, [2]float64{geo.RoundTo(lat, 6), geo.RoundTo(lng, 6)})
 }
 
+// clear forgets the trail of one order.
+func (t *trailStore) clear(orderID string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	delete(t.pts, orderID)
+}
+
 // get returns a copy of the trail (nil when there is none).
 func (t *trailStore) get(orderID string) [][2]float64 {
 	t.mu.Lock()

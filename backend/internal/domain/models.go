@@ -61,8 +61,18 @@ type User struct {
 	DocKTP   string `json:"doc_ktp,omitempty"`
 	DocKTM   string `json:"doc_ktm,omitempty"`
 	DocSIM   string `json:"doc_sim,omitempty"`
+	// customers: profile photo (small data URL) that must exist before ordering. Drivers use DocPhoto instead.
+	Avatar string `json:"avatar,omitempty"`
 	// admin review of each document, by kind. A document with an image but no entry counts as pending.
 	DocReview map[string]DocReview `json:"doc_review,omitempty"`
+}
+
+// AvatarImage is the picture shown as the account photo: a driver's profile document, otherwise Avatar.
+func (u *User) AvatarImage() string {
+	if u.Role == RoleDriver {
+		return u.DocPhoto
+	}
+	return u.Avatar
 }
 
 // DocReview is the admin's verdict on one document.
@@ -208,6 +218,8 @@ type PublicUser struct {
 	DocStates       map[string]string `json:"doc_states,omitempty"`
 	ProfileComplete bool              `json:"profile_complete"` // every document approved
 	SimLabel        string            `json:"sim_label,omitempty"`
+	HasAvatar       bool              `json:"has_avatar"`       // an account photo exists (customers cannot order without one)
+	Avatar          string            `json:"avatar,omitempty"` // the photo itself, only in a user's own responses (see Self)
 }
 
 func (u *User) Public() PublicUser {
@@ -223,11 +235,19 @@ func (u *User) Public() PublicUser {
 		Dues: u.Dues, DueAt: u.DueAt(), Overdue: u.Overdue(time.Now()),
 		DocsMissing: u.DocsMissing(), DocsPending: u.DocsPending(), ProfileComplete: u.Role != RoleDriver || u.DocsApproved(),
 	}
+	pu.HasAvatar = u.AvatarImage() != ""
 	if u.Role == RoleDriver {
 		pu.SimLabel = u.SimLabel()
 		pu.DocStates = u.DocStates()
 	}
 	return pu
+}
+
+// Self is Public plus the account photo; only for responses that go back to the user themself.
+func (u *User) Self() PublicUser {
+	p := u.Public()
+	p.Avatar = u.AvatarImage()
+	return p
 }
 
 type Place struct {
