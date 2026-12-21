@@ -58,6 +58,7 @@ func (a *Server) Handler() http.Handler {
 	// any logged-in user
 	mux.HandleFunc("GET /api/me", anyRole(a.handleMe))
 	mux.HandleFunc("PATCH /api/me", anyRole(a.handleUpdateMe))
+	mux.HandleFunc("PUT /api/me/avatar", cust(a.handleSetAvatar))
 	mux.HandleFunc("POST /api/events/ticket", anyRole(a.handleTicket))
 	mux.HandleFunc("GET /api/events", a.handleEvents)
 	mux.HandleFunc("GET /api/wallet", drv(a.handleWallet))

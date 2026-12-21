@@ -108,7 +108,7 @@ func (a *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	if u.Role == domain.RoleDriver {
 		a.hub.ToRole(realtime.Event{Type: "admin_refresh", Data: "users"}, domain.RoleAdmin)
 	}
-	pub := u.Public()
+	pub := u.Self()
 	a.s.Mu.Unlock()
 	writeJSON(w, 201, a.authResp(&pub))
 }
@@ -153,14 +153,38 @@ func (a *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 403, "Akun ditangguhkan. Hubungi admin.")
 		return
 	}
-	pub := found.Public()
+	pub := found.Self()
 	writeJSON(w, 200, a.authResp(&pub))
+}
+
+// handleSetAvatar stores a customer's profile photo (drivers use their "photo" document instead).
+func (a *Server) handleSetAvatar(w http.ResponseWriter, r *http.Request) {
+	var q struct {
+		Image string `json:"image"`
+	}
+	if !decode(w, r, &q) {
+		return
+	}
+	if !validQris(q.Image) {
+		writeErr(w, 400, "Foto profil harus berupa gambar PNG, JPEG, atau WebP (maksimal 300 KB)")
+		return
+	}
+	a.s.Mu.Lock()
+	defer a.s.Mu.Unlock()
+	u := a.s.DB.Users[uid(r)]
+	if u.Role != domain.RoleCustomer {
+		writeErr(w, 403, "Driver mengunggah foto lewat dokumen Foto profil")
+		return
+	}
+	u.Avatar = q.Image
+	a.s.MarkDirty()
+	writeJSON(w, 200, u.Self())
 }
 
 func (a *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	a.s.Mu.RLock()
 	u := a.s.DB.Users[uid(r)]
-	pub := u.Public()
+	pub := u.Self()
 	a.s.Mu.RUnlock()
 	writeJSON(w, 200, pub)
 }
@@ -212,7 +236,7 @@ func (a *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 		u.Vehicle = &v
 	}
 	a.s.MarkDirty()
-	writeJSON(w, 200, u.Public())
+	writeJSON(w, 200, u.Self())
 }
 
 // ---------- wallet (manual: no payment gateway) ----------

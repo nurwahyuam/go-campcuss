@@ -88,7 +88,7 @@ func (a *Server) handleDriverPutDoc(w http.ResponseWriter, r *http.Request) {
 	a.pushProfileLocked(u)
 	a.s.MarkDirty()
 	a.hub.ToRole(realtime.Event{Type: "admin_refresh", Data: "users"}, domain.RoleAdmin)
-	writeJSON(w, 200, u.Public())
+	writeJSON(w, 200, u.Self())
 }
 
 // handleAdminGetDocs returns a driver's documents for review.

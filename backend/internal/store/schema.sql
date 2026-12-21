@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS users (
   doc_ktm       MEDIUMTEXT   NULL,
   doc_sim       MEDIUMTEXT   NULL,
   doc_review    TEXT         NULL,
+  avatar        MEDIUMTEXT   NULL,
   PRIMARY KEY (id),
   UNIQUE KEY uq_users_email (email),
   KEY idx_users_role_status (role, status)

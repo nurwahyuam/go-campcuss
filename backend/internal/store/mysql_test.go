@@ -167,7 +167,7 @@ func fixture() *domain.DB {
 		Settings:  st,
 		Users: map[string]*domain.User{
 			"u1": {ID: "u1", Name: "Budi", Email: "budi@x.id", Phone: "0812", Role: domain.RoleCustomer, Status: "active",
-				PassHash: "pbkdf2$1$a$b", Balance: 92000, CreatedAt: ts(0), ActiveOrder: "o2"},
+				PassHash: "pbkdf2$1$a$b", Balance: 92000, CreatedAt: ts(0), ActiveOrder: "o2", Avatar: "data:image/png;base64,AAAV"},
 			"u2": {ID: "u2", Name: "Dewi", Email: "dewi@x.id", Phone: "0813", Role: domain.RoleDriver, Status: "active",
 				PassHash: "pbkdf2$1$c$d", Balance: 57200, Dues: 4200, DueSince: tp(3), DocPhoto: "data:image/png;base64,AAA1", DocKTP: strings.Repeat("k", 15000), DocKTM: "data:image/png;base64,AAA3", DocSIM: "data:image/png;base64,AAA4",
 				DocReview: map[string]domain.DocReview{"photo": {Status: "approved"}, "ktp": {Status: "rejected", Reason: "buram"}}, CreatedAt: ts(1), Online: true, Lat: -7.44, Lng: 112.71, Heading: 90,
@@ -405,7 +405,7 @@ func TestMySQLMigratesOlderDatabases(t *testing.T) {
 			alters = append(alters, c.query)
 		}
 	}
-	want := []string{"paid_at", "qris_image", "qris_status", "dues", "due_since", "doc_photo", "doc_ktp", "doc_ktm", "doc_sim", "doc_review", "proof", "pay_methods", "pay_qris"}
+	want := []string{"paid_at", "qris_image", "qris_status", "dues", "due_since", "doc_photo", "doc_ktp", "doc_ktm", "doc_sim", "doc_review", "avatar", "proof", "pay_methods", "pay_qris"}
 	ok := len(alters) == len(want)
 	for i := 0; ok && i < len(want); i++ {
 		ok = strings.Contains(alters[i], want[i])

@@ -598,6 +598,21 @@ func TestDriverTrailIsRecordedAndServed(t *testing.T) {
 		t.Fatalf("admin live should carry the trail: %+v", live)
 	}
 
+	// once the ride starts the trail is wiped and no longer recorded
+	e.call("POST", "/orders/"+o.ID+"/status", drv, map[string]any{"status": "arrived"}, nil)
+	e.call("POST", "/orders/"+o.ID+"/status", drv, map[string]any{"status": "ongoing"}, nil)
+	e.call("POST", "/driver/location", drv, map[string]any{"lat": -7.4500, "lng": 112.7220}, nil)
+	got.Trail = nil // omitted JSON fields keep the old value
+	e.call("GET", "/orders/"+o.ID, cust, nil, &got)
+	if len(got.Trail) != 0 {
+		t.Fatalf("trail must be empty after the ride starts, got %v", got.Trail)
+	}
+	live.Orders = nil
+	e.call("GET", "/admin/live", adm, nil, &live)
+	if len(live.Orders) != 1 || len(live.Orders[0].Trail) != 0 {
+		t.Fatalf("admin live trail must be empty after the ride starts: %+v", live)
+	}
+
 	// list endpoints stay light: no trail
 	var list []map[string]any
 	e.call("GET", "/orders", cust, nil, &list)
@@ -917,5 +932,53 @@ func TestDriverWithMissingDocsGetsNoOrders(t *testing.T) {
 	e.call("GET", "/driver/available", drv, nil, &list)
 	if len(list) != 0 {
 		t.Fatalf("driver with missing docs sees %d offers", len(list))
+	}
+}
+
+func TestCustomerNeedsProfilePhotoToOrder(t *testing.T) {
+	e := newEnv(t)
+	body := map[string]any{"name": "Siti Baru", "email": "siti@test.id", "phone": "081234567891", "password": "password1", "role": "customer"}
+	var r struct {
+		Token string `json:"token"`
+		User  struct {
+			HasAvatar bool   `json:"has_avatar"`
+			Avatar    string `json:"avatar"`
+		} `json:"user"`
+	}
+	if c := e.call("POST", "/auth/register", "", body, &r); c != 201 || r.User.HasAvatar {
+		t.Fatalf("register: code %d has_avatar %v", c, r.User.HasAvatar)
+	}
+	if c := e.call("POST", "/orders", r.Token, orderBody("cash"), nil); c != 403 {
+		t.Fatalf("order without photo: got %d want 403", c)
+	}
+	if c := e.call("PUT", "/me/avatar", r.Token, map[string]string{"image": "data:text/html;base64,PGI+"}, nil); c != 400 {
+		t.Fatalf("non-image avatar: got %d want 400", c)
+	}
+	var me struct {
+		HasAvatar bool   `json:"has_avatar"`
+		Avatar    string `json:"avatar"`
+	}
+	if c := e.call("PUT", "/me/avatar", r.Token, map[string]string{"image": tinyPNG}, &me); c != 200 || !me.HasAvatar || me.Avatar != tinyPNG {
+		t.Fatalf("set avatar: code %d %+v", c, me)
+	}
+	if c := e.call("POST", "/orders", r.Token, orderBody("cash"), nil); c != 201 {
+		t.Fatalf("order with photo: got %d want 201", c)
+	}
+	// photo survives /me, and drivers cannot use this endpoint
+	me.Avatar = ""
+	if c := e.call("GET", "/me", r.Token, nil, &me); c != 200 || me.Avatar != tinyPNG {
+		t.Fatalf("/me avatar: code %d", c)
+	}
+	drv := e.login("dewi@campcuss.id", "Demo#12345")
+	if c := e.call("PUT", "/me/avatar", drv, map[string]string{"image": tinyPNG}, nil); c != 403 {
+		t.Fatalf("driver avatar endpoint: got %d want 403", c)
+	}
+	// a driver's account photo is their profile document
+	var dm struct {
+		HasAvatar bool   `json:"has_avatar"`
+		Avatar    string `json:"avatar"`
+	}
+	if c := e.call("GET", "/me", drv, nil, &dm); c != 200 || !dm.HasAvatar || dm.Avatar == "" {
+		t.Fatalf("driver /me: code %d %+v", c, dm)
 	}
 }
