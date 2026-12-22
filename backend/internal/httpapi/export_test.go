@@ -13,3 +13,10 @@ func (a *Server) BackdateDues(email string, days int) {
 		}
 	}
 }
+
+// ChatRooms reports how many order chats are held in memory (tests only).
+func (a *Server) ChatRooms() int {
+	a.chats.mu.Lock()
+	defer a.chats.mu.Unlock()
+	return len(a.chats.rooms)
+}

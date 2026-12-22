@@ -22,6 +22,7 @@ type Server struct {
 	loc     *time.Location
 	cfg     config.Config
 	trails  *trailStore
+	chats   *chatStore
 }
 
 // New creates a Server. Call Seed once before serving and RunHousekeeping in a goroutine.
@@ -34,6 +35,7 @@ func New(st *store.Store, cfg config.Config) *Server {
 		loc:     cfg.Location(),
 		cfg:     cfg,
 		trails:  newTrailStore(),
+		chats:   newChatStore(),
 	}
 }
 
@@ -73,6 +75,10 @@ func (a *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/admin/requests/{id}/proof", adm(a.handleAdminProof))
 	mux.HandleFunc("GET /api/orders", cd(a.handleListOrders))
 	mux.HandleFunc("GET /api/orders/{id}", anyRole(a.handleGetOrder))
+	mux.HandleFunc("GET /api/orders/{id}/chat", cd(a.handleChatList))
+	mux.HandleFunc("POST /api/orders/{id}/chat", cd(a.handleChatSend))
+	mux.HandleFunc("GET /api/orders/{id}/chat/meta", cd(a.handleChatMeta))
+	mux.HandleFunc("POST /api/orders/{id}/chat/read", cd(a.handleChatRead))
 
 	// customer
 	mux.HandleFunc("POST /api/fare", cust(a.handleFare))

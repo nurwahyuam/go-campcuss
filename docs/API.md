@@ -17,6 +17,10 @@ Error selalu berbentuk `{"error": "pesan"}` dengan status HTTP yang sesuai (400,
 | Method | Path | Keterangan |
 |---|---|---|
 | GET / PATCH | `/me` | Profil sendiri (nama, HP, kendaraan untuk driver) |
+| GET | `/orders/{id}/chat` | Customer atau driver pesanan: `{messages:[{id,order_id,from,from_role,kind,text,image,lat,lng,acc,at}]}`; menandai terbaca. 409 bila belum ada driver atau pesanan sudah selesai |
+| POST | `/orders/{id}/chat` | `{kind:"text",text}`, `{kind:"image",image}` (PNG/JPEG/WebP maks 300 KB), atau `{kind:"location",lat,lng,acc}`. Maks 500 karakter, 150 pesan dan 15 foto per pesanan, 20 pesan per menit per pengirim. Lawan bicara menerima event realtime `chat` |
+| GET | `/orders/{id}/chat/meta` | `{unread}` jumlah pesan belum dibaca |
+| POST | `/orders/{id}/chat/read` | Tandai semua pesan terbaca |
 | PUT | `/me/password` | `{current,new}` ganti kata sandi (baru 8-100 karakter dan berbeda dari yang lama; 403 bila sandi lama salah) |
 | PUT | `/me/avatar` | Customer: `{image}` foto profil (data URL PNG/JPEG/WebP maks 300 KB). Customer tanpa foto tidak bisa memesan (403 di `POST /orders`). Driver memakai dokumen `photo` sebagai foto akun. `/me` memuat `has_avatar` dan `avatar` (hanya untuk diri sendiri) |
 | POST | `/events/ticket` | Tiket sekali pakai (30 detik) untuk membuka stream |

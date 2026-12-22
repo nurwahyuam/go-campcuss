@@ -1008,3 +1008,86 @@ func TestChangePassword(t *testing.T) {
 		t.Fatalf("new password rejected: got %d", c)
 	}
 }
+
+func TestOrderChatLivesOnlyWhileOrderIsActive(t *testing.T) {
+	e := newEnv(t)
+	cust := e.login("budi@campcuss.id", "Demo#12345")
+	drv := e.login("dewi@campcuss.id", "Demo#12345")
+	other := e.login("rahmat@campcuss.id", "Demo#12345")
+	e.call("POST", "/driver/status", drv, map[string]any{"online": true, "lat": -7.4470, "lng": 112.7189}, nil)
+
+	var o struct{ ID string }
+	e.call("POST", "/orders", cust, orderBody("cash"), &o)
+	chat := "/orders/" + o.ID + "/chat"
+	if c := e.call("GET", chat, cust, nil, nil); c != 409 {
+		t.Fatalf("chat before a driver accepts: got %d want 409", c)
+	}
+	e.call("POST", "/orders/"+o.ID+"/accept", drv, nil, nil)
+
+	send := func(tok string, body map[string]any) int { return e.call("POST", chat, tok, body, nil) }
+	if c := send(cust, map[string]any{"kind": "text", "text": "Saya di depan gerbang barat"}); c != 201 {
+		t.Fatalf("customer text: %d", c)
+	}
+	if c := send(drv, map[string]any{"kind": "image", "image": tinyPNG}); c != 201 {
+		t.Fatalf("driver image: %d", c)
+	}
+	if c := send(cust, map[string]any{"kind": "location", "lat": -7.4478, "lng": 112.7183, "acc": 8.4}); c != 201 {
+		t.Fatalf("location: %d", c)
+	}
+	for name, body := range map[string]map[string]any{
+		"empty text":   {"kind": "text", "text": "   "},
+		"fake image":   {"kind": "image", "image": "data:text/html;base64,PGI+"},
+		"bad location": {"kind": "location", "lat": 123, "lng": 10},
+		"unknown kind": {"kind": "video"},
+	} {
+		if c := send(cust, body); c != 400 {
+			t.Fatalf("%s: got %d want 400", name, c)
+		}
+	}
+	if c := send(other, map[string]any{"kind": "text", "text": "halo"}); c != 404 {
+		t.Fatalf("outsider may not chat: got %d want 404", c)
+	}
+
+	var meta struct{ Unread int }
+	e.call("GET", chat+"/meta", drv, nil, &meta)
+	if meta.Unread != 1 {
+		t.Fatalf("driver unread = %d want 1 (the location sent after their own reply)", meta.Unread)
+	}
+	var list struct {
+		Messages []struct {
+			Kind, From string
+			Image      string
+			Acc        float64
+		}
+	}
+	if c := e.call("GET", chat, drv, nil, &list); c != 200 || len(list.Messages) != 3 || list.Messages[1].Image != tinyPNG || list.Messages[2].Acc != 8 {
+		t.Fatalf("list: code %d %+v", c, list)
+	}
+	e.call("GET", chat+"/meta", drv, nil, &meta)
+	if meta.Unread != 0 {
+		t.Fatalf("opening the chat should mark it read, unread = %d", meta.Unread)
+	}
+	if e.api.ChatRooms() != 1 {
+		t.Fatalf("expected one chat room in memory, got %d", e.api.ChatRooms())
+	}
+
+	for _, st := range []string{"arrived", "ongoing", "completed"} {
+		e.call("POST", "/orders/"+o.ID+"/status", drv, map[string]string{"status": st}, nil)
+	}
+	if e.api.ChatRooms() != 0 {
+		t.Fatalf("chat (with its photos) must be deleted when the order completes, rooms = %d", e.api.ChatRooms())
+	}
+	if c := e.call("GET", chat, cust, nil, nil); c != 409 {
+		t.Fatalf("chat after completion: got %d want 409", c)
+	}
+
+	// cancelling also deletes it
+	var o2 struct{ ID string }
+	e.call("POST", "/orders", cust, orderBody("cash"), &o2)
+	e.call("POST", "/orders/"+o2.ID+"/accept", drv, nil, nil)
+	e.call("POST", "/orders/"+o2.ID+"/chat", cust, map[string]any{"kind": "text", "text": "tes"}, nil)
+	e.call("POST", "/orders/"+o2.ID+"/cancel", cust, map[string]string{"reason": "batal"}, nil)
+	if e.api.ChatRooms() != 0 {
+		t.Fatalf("chat must be deleted when the order is cancelled, rooms = %d", e.api.ChatRooms())
+	}
+}
