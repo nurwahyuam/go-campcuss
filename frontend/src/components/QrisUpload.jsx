@@ -22,6 +22,7 @@ export default function QrisUpload() {
 
   const load = () => api('/qris').then((d) => setImg(d.image)).catch(() => setImg(''))
   useEffect(() => { load() }, [])
+  useEffect(() => { if (window.location.hash === '#qris') document.getElementById('qris')?.scrollIntoView({ block: 'start' }) }, [])
   // the admin's decision arrives as a notification: reload both the profile and the image
   useEvent('notify', () => { refresh(); load() })
 
@@ -44,7 +45,7 @@ export default function QrisUpload() {
   }
 
   return (
-    <section className="card" aria-labelledby="qris-h">
+    <section id="qris" className="card scroll-mt-4" aria-labelledby="qris-h">
       <div className="flex flex-wrap items-center gap-2">
         <h2 id="qris-h" className="text-lg font-bold">QRIS pembayaran</h2>
         {status && <span className={'chip ' + STATUS[status][1]}>{STATUS[status][0]}</span>}
