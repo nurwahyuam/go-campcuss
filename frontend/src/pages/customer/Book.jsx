@@ -8,6 +8,7 @@ import { useAuth, useConfig, useToast } from '../../context/AppContext'
 import { getPosition, getRoute, reverseGeocode, searchPlaces } from '../../services/geo'
 import { idr, km as fmtKm, SERVICE_ICON } from '../../utils/format'
 import { fareOf } from '../../utils/fare'
+import { getPrefs } from '../../utils/prefs'
 
 
 function SearchPanel({ field, center, campus, onSelect, onMap, onLocate, onClose }) {
@@ -97,8 +98,8 @@ export default function Book() {
   const [focus, setFocus] = useState(null)
   const [route, setRoute] = useState(null)
   const [routing, setRouting] = useState(false)
-  const [service, setService] = useState('ride')
-  const [payment, setPayment] = useState('cash')
+  const [service, setService] = useState(() => getPrefs().service || 'ride')
+  const [payment, setPayment] = useState(() => getPrefs().payment || 'cash')
   const [notes, setNotes] = useState('')
   const [nearby, setNearby] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -121,6 +122,7 @@ export default function Book() {
 
   const center = cfg?.center || { lat: -7.4478, lng: 112.7183 }
   const services = useMemo(() => cfg?.services || [], [cfg])
+  useEffect(() => { if (payment === 'qris' && cfg && !cfg.qris_available) setPayment('cash') }, [payment, cfg])
   useEffect(() => { if (services.length && !services.find((s) => s.key === service)) setService(services[0].key) }, [services, service])
 
   // route (OSRM, free)

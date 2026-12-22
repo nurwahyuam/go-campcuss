@@ -6,6 +6,7 @@ import { api } from '../../services/api'
 import { Link } from 'react-router-dom'
 import { useAuth, useConfig, useEvent, useToast } from '../../context/AppContext'
 import { getPosition, getRoute } from '../../services/geo'
+import { getPrefs } from '../../utils/prefs'
 import { dateTime, idr, km as fmtKm, payLabel, SERVICE_ICON } from '../../utils/format'
 
 const NEXT = {
@@ -48,7 +49,7 @@ export default function DriverHome() {
   const center = cfg?.center || { lat: -7.4478, lng: 112.7183 }
 
   const [pos, setPos] = useState(user.lat ? { lat: user.lat, lng: user.lng } : null)
-  const [sim, setSim] = useState(false)
+  const [sim, setSim] = useState(() => getPrefs().sim)
   const [jobs, setJobs] = useState([])
   const [order, setOrder] = useState(null)
   const [route, setRoute] = useState(null)

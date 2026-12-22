@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { api, openRealtime, setToken, getToken } from '../services/api'
 import Icon from '../components/Icon'
+import { alertUser } from '../utils/prefs'
 
 // ---------------- Toasts ----------------
 const ToastCtx = createContext(() => {})
@@ -12,6 +13,7 @@ export function ToastProvider({ children }) {
     const id = Math.random().toString(36).slice(2)
     const item = typeof t === 'string' ? { title: t, kind: 'info' } : t
     setItems((s) => [...s.slice(-3), { id, ...item }])
+    if (item.kind !== 'error' && item.kind !== 'success') alertUser()
     setTimeout(() => setItems((s) => s.filter((x) => x.id !== id)), 4500)
   }, [])
   const tone = { success: 'bg-mint text-white', error: 'bg-coral text-white', info: 'bg-brand text-white' }

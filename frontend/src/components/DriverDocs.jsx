@@ -66,7 +66,7 @@ export default function DriverDocs() {
                   : info.states[t.k] === 'approved' ? 'Mengganti dokumen yang disetujui perlu diperiksa ulang oleh admin.' : t.hint}
               </p>
               <input ref={(el) => { refs.current[t.k] = el }} type="file" accept="image/png,image/jpeg,image/webp" capture={t.capture} className="sr-only" onChange={(e) => pick(t.k, e)} aria-label={`Pilih file ${t.label}`} />
-              <button type="button" disabled={!!busy} onClick={() => refs.current[t.k]?.click()} className={'mt-auto self-start ' + (docs[t.k] ? 'btn-ghost btn-sm' : 'btn-primary btn-sm')}>
+              <button type="button" disabled={!!busy} onClick={() => refs.current[t.k]?.click()} className={'mt-3 self-start ' + (docs[t.k] ? 'btn-ghost btn-sm' : 'btn-primary btn-sm')}>
                 {busy === t.k ? <Spinner /> : info.states[t.k] === 'rejected' ? 'Unggah ulang' : docs[t.k] ? 'Ganti' : 'Unggah'}
               </button>
             </div>
