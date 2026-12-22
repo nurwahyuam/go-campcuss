@@ -5,6 +5,7 @@ import MapView from '../../components/MapView'
 import { Avatar, Confirm, PageLoader, Sheet, Spinner, Stars } from '../../components/UI'
 import { api } from '../../services/api'
 import { useAuth, useEvent, useToast } from '../../context/AppContext'
+import ChatButton from '../../components/Chat'
 import { getRoute, haversine } from '../../services/geo'
 import { idr, km as fmtKm, payLabel } from '../../utils/format'
 
@@ -157,7 +158,10 @@ export default function Track() {
                   <p className="rounded-lg bg-white px-2.5 py-1 font-display text-sm font-bold ring-1 ring-line">{d.vehicle?.plate}</p>
                   <p className="mt-1 text-xs text-mute">{d.vehicle?.model}{d.vehicle?.color ? ` · ${d.vehicle.color}` : ''}</p>
                 </div>
-                <a href={`tel:${d.phone}`} className="grid h-11 w-11 place-items-center rounded-2xl bg-brand text-white shadow-pop" aria-label={`Telepon ${d.name}`}><Icon name="phone" size={18} /></a>
+                <div className="flex shrink-0 gap-2">
+                  <ChatButton order={o} peer={d.name} />
+                  <a href={`tel:${d.phone}`} className="grid h-11 w-11 place-items-center rounded-2xl bg-brand text-white shadow-pop" aria-label={`Telepon ${d.name}`}><Icon name="phone" size={18} /></a>
+                </div>
               </div>
               {status === 'payment' && (
                 <div className="mt-4 rounded-3xl bg-brand-50 p-4 text-center ring-1 ring-brand/20">
