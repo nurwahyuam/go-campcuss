@@ -17,6 +17,7 @@ Error selalu berbentuk `{"error": "pesan"}` dengan status HTTP yang sesuai (400,
 | Method | Path | Keterangan |
 |---|---|---|
 | GET / PATCH | `/me` | Profil sendiri (nama, HP, kendaraan untuk driver) |
+| PUT | `/me/password` | `{current,new}` ganti kata sandi (baru 8-100 karakter dan berbeda dari yang lama; 403 bila sandi lama salah) |
 | PUT | `/me/avatar` | Customer: `{image}` foto profil (data URL PNG/JPEG/WebP maks 300 KB). Customer tanpa foto tidak bisa memesan (403 di `POST /orders`). Driver memakai dokumen `photo` sebagai foto akun. `/me` memuat `has_avatar` dan `avatar` (hanya untuk diri sendiri) |
 | POST | `/events/ticket` | Tiket sekali pakai (30 detik) untuk membuka stream |
 | GET | `/events?ticket=…` | Stream Server-Sent Events |

@@ -982,3 +982,29 @@ func TestCustomerNeedsProfilePhotoToOrder(t *testing.T) {
 		t.Fatalf("driver /me: code %d %+v", c, dm)
 	}
 }
+
+func TestChangePassword(t *testing.T) {
+	e := newEnv(t)
+	tok := e.login("budi@campcuss.id", "Demo#12345")
+	chg := func(cur, nw string) int {
+		return e.call("PUT", "/me/password", tok, map[string]string{"current": cur, "new": nw}, nil)
+	}
+	if c := chg("salah-banget", "BaruAman#123"); c != 403 {
+		t.Fatalf("wrong current password: got %d want 403", c)
+	}
+	if c := chg("Demo#12345", "pendek"); c != 400 {
+		t.Fatalf("short new password: got %d want 400", c)
+	}
+	if c := chg("Demo#12345", "Demo#12345"); c != 400 {
+		t.Fatalf("same password: got %d want 400", c)
+	}
+	if c := chg("Demo#12345", "BaruAman#123"); c != 200 {
+		t.Fatalf("change: got %d want 200", c)
+	}
+	if c := e.call("POST", "/auth/login", "", map[string]string{"email": "budi@campcuss.id", "password": "Demo#12345"}, nil); c != 401 {
+		t.Fatalf("old password still works: got %d", c)
+	}
+	if c := e.call("POST", "/auth/login", "", map[string]string{"email": "budi@campcuss.id", "password": "BaruAman#123"}, nil); c != 200 {
+		t.Fatalf("new password rejected: got %d", c)
+	}
+}
