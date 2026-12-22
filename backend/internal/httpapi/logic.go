@@ -79,6 +79,9 @@ func (a *Server) notifyLocked(userID, title, body, kind string) {
 }
 
 func (a *Server) pushOrderLocked(o *domain.Order) {
+	if !isActive(o.Status) {
+		a.chats.clear(o.ID) // the trip is over: delete the chat and its photos
+	}
 	if o.CustomerID != "" {
 		a.hub.ToUsers(realtime.Event{Type: "order", Data: a.viewOrderLocked(o, domain.RoleCustomer)}, o.CustomerID)
 	}

@@ -42,6 +42,11 @@ func (a *Server) housekeepingOnce() {
 			n++
 		}
 	}
+	// chats live only while their order is active
+	a.chats.prune(func(id string) bool {
+		o := a.s.DB.Orders[id]
+		return o != nil && isActive(o.Status)
+	})
 	// keep trails of active orders and of orders finished within the last 24 h
 	a.trails.prune(func(id string) bool {
 		o := a.s.DB.Orders[id]

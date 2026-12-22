@@ -56,6 +56,10 @@ searching ──accept──► accepted ──► arrived ──► ongoing ─
 4. Pesanan QRIS: sampai tujuan driver menekan "Sampai tujuan" (status `payment`), customer scan QRIS milik driver lalu menekan "Saya sudah bayar" (`paid_at`), driver menyelesaikan pesanan. Admin juga bisa menyelesaikannya dari daftar pesanan.
 5. Saat selesai: QRIS dan tunai → uang langsung diterima driver, biaya platform dicatat sebagai **tanggungan** driver (`users.dues`, `due_since`). Tanggungan dibayar ke admin lewat pengajuan yang disetujui admin; jatuh tempo 30 hari sejak tanggungan pertama (`domain.DueDays`). Driver yang lewat jatuh tempo tidak menerima broadcast order dan ditolak saat menerima order (402) sampai lunas. Batal: tidak ada uang yang bergerak (pesanan lama berbayar saldo tetap dikembalikan). Pesanan `searching` yang melewati batas waktu dibatalkan otomatis oleh housekeeping.
 
+## Chat pesanan
+
+Customer dan driver bisa chat (teks, foto, lokasi akurat) selama pesanan berjalan dan sudah ada driver. Chat hanya ada di memori server (`httpapi/chat.go`), tidak pernah ditulis ke database atau disk. Begitu pesanan selesai atau dibatalkan, `pushOrderLocked` menghapus seluruh ruang chat beserta fotonya, dan housekeeping menghapus sisa ruang bila ada. Server yang restart juga membuang semua chat.
+
 ## Keamanan
 
 - Password: PBKDF2-SHA256, 120.000 iterasi, salt acak.
