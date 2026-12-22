@@ -6,6 +6,7 @@ import { api } from '../../services/api'
 import { Link } from 'react-router-dom'
 import { useAuth, useConfig, useEvent, useToast } from '../../context/AppContext'
 import { getPosition, getRoute } from '../../services/geo'
+import ChatButton from '../../components/Chat'
 import { getPrefs } from '../../utils/prefs'
 import { dateTime, idr, km as fmtKm, payLabel, SERVICE_ICON } from '../../utils/format'
 
@@ -261,7 +262,10 @@ export default function DriverHome() {
               <div className="mb-3 flex items-center gap-3 rounded-3xl bg-paper p-3">
                 <Avatar name={c?.name || '?'} tone="sun" />
                 <div className="min-w-0 flex-1"><p className="truncate font-bold">{c?.name}</p><p className="text-xs text-mute">{active.code} · {fmtKm(active.distance_km)}</p></div>
-                {c?.phone && <a href={`tel:${c.phone}`} className="grid h-11 w-11 place-items-center rounded-2xl bg-brand text-white shadow-pop" aria-label={`Telepon ${c.name}`}><Icon name="phone" size={18} /></a>}
+                <div className="flex shrink-0 gap-2">
+                  <ChatButton order={active} peer={c?.name || 'Customer'} fallbackPos={pos} />
+                  {c?.phone && <a href={`tel:${c.phone}`} className="grid h-11 w-11 place-items-center rounded-2xl bg-brand text-white shadow-pop" aria-label={`Telepon ${c.name}`}><Icon name="phone" size={18} /></a>}
+                </div>
               </div>
               {active.notes && <p className="mb-3 rounded-xl bg-sun-100 px-3 py-2 text-sm"><b>Catatan:</b> {active.notes}</p>}
               <div className="mb-3 flex items-center justify-between rounded-2xl ring-1 ring-line px-4 py-3 text-sm">
