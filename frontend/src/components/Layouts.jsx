@@ -33,7 +33,7 @@ function SideNav({ links, roleLabel }) {
         ))}
       </nav>
       <div className="mt-4 flex items-center gap-3 rounded-2xl bg-white/10 p-3">
-        <Avatar name={user.name} size={38} tone="sun" />
+        <Avatar name={user.name} size={38} tone="sun" src={user.avatar} />
         <div className="min-w-0 flex-1"><p className="truncate text-sm font-bold">{user.name}</p><p className="truncate text-xs text-white/60">{roleLabel}</p></div>
         <button onClick={() => { logout(); nav('/') }} className="grid h-9 w-9 place-items-center rounded-xl text-white/70 hover:bg-white/10 hover:text-white" aria-label="Keluar"><Icon name="logout" size={18} /></button>
       </div>

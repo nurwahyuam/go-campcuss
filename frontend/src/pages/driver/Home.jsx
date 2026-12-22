@@ -180,7 +180,7 @@ export default function DriverHome() {
       {/* top bar */}
       <div className="absolute inset-x-0 top-0 z-[900] mx-auto flex max-w-xl items-center gap-3 p-3 lg:mx-0 lg:max-w-[452px] lg:p-4">
         <div className="flex flex-1 items-center gap-3 rounded-3xl bg-white p-2 pr-4 shadow-lift ring-1 ring-line">
-          <Avatar name={user.name} size={40} tone="ink" />
+          <Avatar name={user.name} size={40} tone="ink" src={user.avatar} />
           <div className="min-w-0 flex-1"><p className="truncate text-sm font-bold">{user.name}</p><p className="truncate text-xs text-mute">{user.vehicle?.model} · {user.vehicle?.plate}</p></div>
           <span className={'chip ' + (online ? 'bg-mint-100 text-mint-700' : 'bg-paper text-mute')}><span className={'h-1.5 w-1.5 rounded-full ' + (online ? 'bg-mint' : 'bg-mute')} />{online ? 'Online' : 'Offline'}</span>
         </div>

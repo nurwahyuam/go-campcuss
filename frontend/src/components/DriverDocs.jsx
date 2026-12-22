@@ -21,7 +21,7 @@ export default function DriverDocs() {
   const [busy, setBusy] = useState('')
   const refs = useRef({})
   const load = () => api('/driver/docs').then((d) => { setDocs(d.docs); setInfo({ states: d.states, reviews: d.reviews }) }).catch(() => {})
-  useEffect(() => { load() }, [user.profile_complete, user.docs_pending?.length, user.docs_missing?.length]) // reloads when an admin reviews one
+  useEffect(() => { load() }, [user.profile_complete, user.docs_pending?.length, user.docs_missing?.length, user.avatar?.length]) // reloads when an admin reviews one
   useEffect(() => { if (window.location.hash === '#dokumen') document.getElementById('dokumen')?.scrollIntoView({ block: 'start' }) }, [])
 
   const tiles = [
@@ -37,7 +37,7 @@ export default function DriverDocs() {
     if (!f) return
     setBusy(k)
     try {
-      const image = await toDataUrl(f, 1280)
+      const image = await toDataUrl(f, k === 'photo' ? 480 : 1280)
       setUser(await api(`/driver/docs/${k}`, { method: 'PUT', body: { image } }))
       setDocs((d) => ({ ...d, [k]: image }))
       load()
@@ -46,7 +46,7 @@ export default function DriverDocs() {
   }
 
   return (
-    <section id="dokumen" className="mt-5 rounded-3xl bg-white p-5 ring-1 ring-line" aria-labelledby="docs-h">
+    <section id="dokumen" className="rounded-3xl bg-white p-5 ring-1 ring-line" aria-labelledby="docs-h">
       <div className="flex items-center gap-3">
         <h2 id="docs-h" className="text-lg font-bold">Dokumen driver</h2>
         <span className={'chip ml-auto ' + (done === 4 ? 'bg-mint-100 text-mint-700' : 'bg-sun-100 text-sun-600')}>{done} dari 4 disetujui</span>
