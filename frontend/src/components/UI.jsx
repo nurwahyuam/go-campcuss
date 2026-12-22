@@ -39,8 +39,9 @@ export function Stars({ value = 0, onChange, size = 22 }) {
   )
 }
 
-export function Avatar({ name = '?', size = 44, tone = 'brand' }) {
+export function Avatar({ name = '?', size = 44, tone = 'brand', src }) {
   const t = { brand: 'bg-brand text-white', sun: 'bg-sun text-ink', ink: 'bg-ink text-white' }[tone]
+  if (src) return <img src={src} alt="" className="shrink-0 rounded-2xl bg-paper object-cover ring-1 ring-line" style={{ width: size, height: size }} />
   return (
     <span className={'grid shrink-0 place-items-center rounded-2xl font-display font-bold ' + t} style={{ width: size, height: size, fontSize: size * 0.4 }}>
       {name.trim().slice(0, 1).toUpperCase()}

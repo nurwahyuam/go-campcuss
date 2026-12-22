@@ -44,7 +44,7 @@ export default function QrisUpload() {
   }
 
   return (
-    <section className="card mt-5" aria-labelledby="qris-h">
+    <section className="card" aria-labelledby="qris-h">
       <div className="flex flex-wrap items-center gap-2">
         <h2 id="qris-h" className="text-lg font-bold">QRIS pembayaran</h2>
         {status && <span className={'chip ' + STATUS[status][1]}>{STATUS[status][0]}</span>}

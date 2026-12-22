@@ -285,8 +285,14 @@ export default function Book() {
                     <Icon name="qr" size={18} /><span className="min-w-0"><span className="block">QRIS</span><span className="block truncate text-xs font-medium text-mute">{qrisOn ? 'Bayar saat sampai tujuan' : 'Belum ada driver QRIS'}</span></span>
                   </button>
                 </div>
-                <button className="btn-primary mt-3 w-full py-3.5" disabled={busy || !route || routing} onClick={order}>
-                  {busy ? <Spinner /> : `Pesan ${sc?.name || ''} · ${idr(fare)}`}
+                {!user.has_avatar && (
+                  <div className="mt-3 flex items-start gap-3 rounded-2xl bg-coral-100 p-3 text-sm text-coral-700" role="alert">
+                    <Icon name="user" size={18} className="mt-0.5 shrink-0" />
+                    <p><b>Foto profil belum ada.</b> Driver perlu mengenali kamu, jadi unggah foto dulu sebelum memesan.</p>
+                  </div>
+                )}
+                <button className="btn-primary mt-3 w-full py-3.5" disabled={user.has_avatar && (busy || !route || routing)} onClick={user.has_avatar ? order : () => nav('/app/profile')}>
+                  {busy ? <Spinner /> : user.has_avatar ? `Pesan ${sc?.name || ''} · ${idr(fare)}` : 'Unggah foto profil dulu'}
                 </button>
                 {nearby === 0 && <p className="mt-2 text-center text-xs font-semibold text-sun-600">Belum ada driver online di sekitarmu. Pesanan tetap bisa dibuat dan akan menunggu.</p>}
                 {nearby > 0 && <p className="mt-2 text-center text-xs font-semibold text-mint-700">{nearby} driver tersedia di sekitar titik jemput</p>}
