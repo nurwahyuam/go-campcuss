@@ -157,6 +157,39 @@ func (a *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, a.authResp(&pub))
 }
 
+// handleChangePassword lets a signed-in user pick a new password after proving they know the current one.
+func (a *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
+	var q struct {
+		Current string `json:"current"`
+		New     string `json:"new"`
+	}
+	if !decode(w, r, &q) {
+		return
+	}
+	if !a.authLim.Allow(auth.ClientIP(r)) {
+		writeErr(w, 429, "Terlalu banyak percobaan, coba lagi sebentar")
+		return
+	}
+	if len(q.New) < 8 || len(q.New) > 100 {
+		writeErr(w, 400, "Kata sandi baru minimal 8 karakter")
+		return
+	}
+	if q.New == q.Current {
+		writeErr(w, 400, "Kata sandi baru harus berbeda dari yang lama")
+		return
+	}
+	a.s.Mu.Lock()
+	defer a.s.Mu.Unlock()
+	u := a.s.DB.Users[uid(r)]
+	if !auth.CheckPassword(q.Current, u.PassHash) {
+		writeErr(w, 403, "Kata sandi lama salah")
+		return
+	}
+	u.PassHash = auth.HashPassword(q.New)
+	a.s.MarkDirty()
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
 // handleSetAvatar stores a customer's profile photo (drivers use their "photo" document instead).
 func (a *Server) handleSetAvatar(w http.ResponseWriter, r *http.Request) {
 	var q struct {
