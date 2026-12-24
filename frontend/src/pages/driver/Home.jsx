@@ -263,7 +263,7 @@ export default function DriverHome() {
                 <Avatar name={c?.name || '?'} tone="sun" />
                 <div className="min-w-0 flex-1"><p className="truncate font-bold">{c?.name}</p><p className="text-xs text-mute">{active.code} · {fmtKm(active.distance_km)}</p></div>
                 <div className="flex shrink-0 gap-2">
-                  <ChatButton order={active} peer={c?.name || 'Customer'} fallbackPos={pos} />
+                  <ChatButton order={active} peer={c?.name || 'Customer'} />
                   {c?.phone && <a href={`tel:${c.phone}`} className="grid h-11 w-11 place-items-center rounded-2xl bg-brand text-white shadow-pop" aria-label={`Telepon ${c.name}`}><Icon name="phone" size={18} /></a>}
                 </div>
               </div>
