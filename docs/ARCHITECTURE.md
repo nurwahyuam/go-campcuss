@@ -58,7 +58,7 @@ searching ──accept──► accepted ──► arrived ──► ongoing ─
 
 ## Chat pesanan
 
-Customer dan driver bisa chat (teks, foto, lokasi akurat) selama pesanan berjalan dan sudah ada driver. Chat hanya ada di memori server (`httpapi/chat.go`), tidak pernah ditulis ke database atau disk. Begitu pesanan selesai atau dibatalkan, `pushOrderLocked` menghapus seluruh ruang chat beserta fotonya, dan housekeeping menghapus sisa ruang bila ada. Server yang restart juga membuang semua chat.
+Customer dan driver bisa chat (teks dan foto; foto bisa dipotret langsung lewat kamera di dalam aplikasi, atau dipilih dari galeri) selama pesanan berjalan dan sudah ada driver. Chat hanya ada di memori server (`httpapi/chat.go`), tidak pernah ditulis ke database atau disk. Begitu pesanan selesai atau dibatalkan, `pushOrderLocked` menghapus seluruh ruang chat beserta fotonya, dan housekeeping menghapus sisa ruang bila ada. Server yang restart juga membuang semua chat.
 
 ## Keamanan
 
