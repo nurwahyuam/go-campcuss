@@ -62,11 +62,10 @@ function CameraCapture({ onShot, onClose, onUnavailable }) {
     c.getContext('2d').drawImage(v, 0, 0)
     c.toBlob((b) => b && onShot(b), 'image/jpeg', 0.9)
   }
-  const mirror = facing === 'user' ? '[transform:scaleX(-1)]' : ''
   return (
     <div className="absolute inset-0 z-20 flex flex-col bg-black" role="dialog" aria-label="Kamera">
       <div className="relative min-h-0 flex-1">
-        <video ref={video} playsInline muted onPlaying={() => setReady(true)} className={'h-full w-full object-cover ' + mirror} />
+        <video ref={video} playsInline muted onPlaying={() => setReady(true)} className="h-full w-full object-cover" />
         {!ready && !err && <div className="absolute inset-0 grid place-items-center text-white"><Spinner className="h-8 w-8" /></div>}
         {err && (
           <div className="absolute inset-0 grid place-items-center p-6 text-center text-white">
