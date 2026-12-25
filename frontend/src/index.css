@@ -55,3 +55,63 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* ---------- Landing page motion ---------- */
+@keyframes lp-rise { from { opacity: 0; transform: translateY(28px); } to { opacity: 1; transform: none; } }
+@keyframes lp-word { from { opacity: 0; transform: translateY(60%) rotate(2deg); } to { opacity: 1; transform: none; } }
+@keyframes lp-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+@keyframes lp-drift { 0%, 100% { transform: translate(0, 0) scale(1); } 50% { transform: translate(40px, -30px) scale(1.12); } }
+@keyframes lp-marquee { to { transform: translateX(-50%); } }
+@keyframes lp-pop { 0% { opacity: 0; transform: scale(.7) translateY(10px); } 70% { transform: scale(1.04); } 100% { opacity: 1; transform: none; } }
+@keyframes lp-draw { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes lp-shine { to { transform: translateX(260%); } }
+
+.lp-word { display: inline-block; opacity: 0; animation: lp-word .75s cubic-bezier(.2,.8,.2,1) forwards; }
+.lp-rise { opacity: 0; animation: lp-rise .8s cubic-bezier(.2,.8,.2,1) forwards; }
+.lp-float { animation: lp-float 5s ease-in-out infinite; }
+.lp-drift { animation: lp-drift 16s ease-in-out infinite; }
+.lp-marquee { animation: lp-marquee 60s linear infinite; }
+.lp-marquee:hover { animation-play-state: paused; }
+.lp-pop { opacity: 0; animation: lp-pop .6s cubic-bezier(.2,.9,.3,1.2) forwards; }
+.lp-mark { position: relative; z-index: 0; white-space: nowrap; }
+.lp-mark::after { content: ''; position: absolute; left: -2%; right: -2%; bottom: .06em; height: .3em; z-index: -1; border-radius: 9999px; background: #FFB020; transform-origin: left; transform: scaleX(0); animation: lp-draw .7s .95s cubic-bezier(.2,.8,.2,1) forwards; }
+.lp-dots { background-image: radial-gradient(rgba(21,26,61,.12) 1.2px, transparent 1.2px); background-size: 22px 22px; -webkit-mask-image: radial-gradient(ellipse at 50% 30%, #000 20%, transparent 70%); mask-image: radial-gradient(ellipse at 50% 30%, #000 20%, transparent 70%); }
+.lp-shine { position: relative; overflow: hidden; }
+.lp-shine::after { content: ''; position: absolute; inset: 0 auto 0 0; width: 40%; background: linear-gradient(100deg, transparent, rgba(255,255,255,.35), transparent); transform: translateX(-120%); }
+.lp-shine:hover::after { animation: lp-shine .9s ease; }
+
+/* scroll reveal: hidden until the element enters the viewport */
+.js-reveal [data-reveal] { opacity: 0; transform: translateY(32px); transition: opacity .8s cubic-bezier(.2,.8,.2,1), transform .8s cubic-bezier(.2,.8,.2,1); transition-delay: var(--d, 0ms); }
+.js-reveal [data-reveal].in { opacity: 1; transform: none; }
+.js-reveal [data-reveal="scale"] { transform: scale(.94) translateY(20px); }
+.js-reveal [data-reveal="scale"].in { transform: none; }
+.lp-line { transform-origin: top; transform: scaleY(0); transition: transform 1.4s cubic-bezier(.2,.8,.2,1) .2s; }
+.in .lp-line, .lp-line.in { transform: scaleY(1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-word, .lp-rise, .lp-pop { opacity: 1; animation: none; }
+  .lp-mark::after { transform: none; animation: none; }
+  .js-reveal [data-reveal] { opacity: 1; transform: none; transition: none; }
+  .lp-line { transform: none; transition: none; }
+}
+
+/* ---------- Hero scene ---------- */
+@keyframes lp-grow { from { opacity: 0; transform: translateY(26px) scaleY(.4); } to { opacity: 1; transform: none; } }
+@keyframes lp-ring { 0% { transform: scale(.35); opacity: .45; } 100% { transform: scale(1.5); opacity: 0; } }
+@keyframes lp-wave { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-22deg); } }
+.lp-grow { transform-box: fill-box; transform-origin: 50% 100%; animation: lp-grow .8s cubic-bezier(.2,.8,.2,1) both; }
+.lp-ring { transform-box: fill-box; transform-origin: center; animation: lp-ring 2.2s ease-out infinite; }
+.lp-wave { transform-box: fill-box; transform-origin: 0% 100%; animation: lp-wave .9s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .lp-ring, .lp-wave { animation: none; } }
+
+@keyframes lp-cloud { from { transform: translateX(-26px); } to { transform: translateX(26px); } }
+@keyframes lp-conf { 0% { transform: rotate(var(--a)) translateY(0) scale(.6); opacity: 1; } 100% { transform: rotate(var(--a)) translateY(-44px) scale(1); opacity: 0; } }
+@keyframes lp-shimmer { 0%, 100% { transform: translateX(0); opacity: .5; } 50% { transform: translateX(14px); opacity: .25; } }
+.lp-cloud { animation: lp-cloud 16s ease-in-out infinite alternate; }
+.lp-conf { transform-box: fill-box; transform-origin: center; animation: lp-conf 1.5s ease-out infinite; }
+.lp-shimmer { animation: lp-shimmer 4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .lp-cloud, .lp-conf, .lp-shimmer { animation: none; } }
+
+@keyframes lp-fly { 0% { transform: translate(0, 0) rotate(-6deg); } 50% { transform: translate(var(--dx), var(--dy)) rotate(7deg); } 100% { transform: translate(0, 0) rotate(-6deg); } }
+.lp-fly { animation: lp-fly 8s ease-in-out infinite; will-change: transform; }
+@media (prefers-reduced-motion: reduce) { .lp-fly { animation: none; } }
