@@ -115,3 +115,14 @@
 @keyframes lp-fly { 0% { transform: translate(0, 0) rotate(-6deg); } 50% { transform: translate(var(--dx), var(--dy)) rotate(7deg); } 100% { transform: translate(0, 0) rotate(-6deg); } }
 .lp-fly { animation: lp-fly 8s ease-in-out infinite; will-change: transform; }
 @media (prefers-reduced-motion: reduce) { .lp-fly { animation: none; } }
+
+/* ---------- Login / register motion ---------- */
+@keyframes lp-shake { 10%, 90% { transform: translateX(-1px); } 20%, 80% { transform: translateX(3px); } 30%, 50%, 70% { transform: translateX(-6px); } 40%, 60% { transform: translateX(6px); } }
+.lp-shake { animation: lp-shake .5s cubic-bezier(.36,.07,.19,.97); }
+.lp-stagger > * { opacity: 0; animation: lp-rise .65s cubic-bezier(.2,.8,.2,1) forwards; animation-delay: calc(var(--i, 0) * 70ms + 120ms); }
+.lp-stagger > :nth-child(1) { --i: 0; } .lp-stagger > :nth-child(2) { --i: 1; } .lp-stagger > :nth-child(3) { --i: 2; }
+.lp-stagger > :nth-child(4) { --i: 3; } .lp-stagger > :nth-child(5) { --i: 4; } .lp-stagger > :nth-child(6) { --i: 5; }
+.lp-stagger > :nth-child(7) { --i: 6; } .lp-stagger > :nth-child(8) { --i: 7; } .lp-stagger > :nth-child(n+9) { --i: 8; }
+.lp-stagger > .lp-shake { opacity: 1; animation: lp-shake .5s cubic-bezier(.36,.07,.19,.97); }
+.lp-tab { transition: transform .45s cubic-bezier(.3,1.2,.4,1); }
+@media (prefers-reduced-motion: reduce) { .lp-stagger > * { opacity: 1; animation: none; } .lp-shake, .lp-stagger > .lp-shake { animation: none; } .lp-tab { transition: none; } }
