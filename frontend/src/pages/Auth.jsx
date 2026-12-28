@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import Icon, { Logo } from '../components/Icon'
 import { Field, Spinner } from '../components/UI'
 import HeroScene from '../components/HeroScene'
+import PasswordInput from '../components/PasswordInput'
 import { useAuth, homeFor } from '../context/AppContext'
 
 const CHIPS = [
@@ -83,7 +84,7 @@ export function Login() {
     <AuthFrame title="Selamat datang kembali" sub="Masuk untuk melanjutkan perjalananmu." foot={<>Belum punya akun? <Link to="/register" className="font-bold text-brand">Daftar</Link></>}>
       <form onSubmit={submit} className="lp-stagger space-y-4">
         <Field label="Email"><input className="field" type="email" autoComplete="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="nama@kampus.ac.id" /></Field>
-        <Field label="Password"><input className="field" type="password" autoComplete="current-password" required value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} placeholder="Password kamu" /></Field>
+        <Field label="Password"><PasswordInput autoComplete="current-password" required value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} placeholder="Password kamu" /></Field>
         {err && <p key={shake} className="lp-shake rounded-2xl bg-coral-100 px-4 py-3 text-sm font-semibold text-coral-700" role="alert">{err}</p>}
         <button className="btn-primary lp-shine w-full" disabled={busy}>{busy ? <Spinner /> : 'Masuk'}</button>
       </form>
@@ -139,7 +140,7 @@ export function Register() {
           <Field label="Email"><input className="field" type="email" required autoComplete="email" value={f.email} onChange={set('email')} /></Field>
           <Field label="Nomor HP"><input className="field" type="tel" required autoComplete="tel" placeholder="08xxxxxxxxxx" value={f.phone} onChange={set('phone')} /></Field>
         </div>
-        <Field label="Password" hint="Minimal 8 karakter."><input className="field" type="password" required minLength={8} autoComplete="new-password" value={f.password} onChange={set('password')} /></Field>
+        <Field label="Password" hint="Minimal 8 karakter."><PasswordInput meter required minLength={8} autoComplete="new-password" value={f.password} onChange={set('password')} /></Field>
 
         {role === 'driver' && (
           <fieldset className="lp-rise space-y-4 rounded-3xl bg-brand-50 p-4">

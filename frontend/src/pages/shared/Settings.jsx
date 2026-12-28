@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Icon from '../../components/Icon'
 import { Field, Spinner } from '../../components/UI'
+import PasswordInput from '../../components/PasswordInput'
 import { LinkRow, Row, Section, Segmented, Switch } from '../../components/SettingsUI'
 import { api } from '../../services/api'
 import { useAuth, useConfig, useToast } from '../../context/AppContext'
@@ -30,10 +31,10 @@ function Password() {
   if (!open) return <LinkRow icon="shield" label="Ubah kata sandi" hint="Ganti secara berkala agar akunmu tetap aman." onClick={() => setOpen(true)} />
   return (
     <form onSubmit={submit} className="space-y-4 py-4">
-      <Field label="Kata sandi sekarang"><input className="field" type="password" autoComplete="current-password" required value={f.current} onChange={set('current')} /></Field>
+      <Field label="Kata sandi sekarang"><PasswordInput autoComplete="current-password" required value={f.current} onChange={set('current')} /></Field>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Kata sandi baru" hint="Minimal 8 karakter."><input className="field" type="password" autoComplete="new-password" required value={f.next} onChange={set('next')} /></Field>
-        <Field label="Ulangi kata sandi baru"><input className="field" type="password" autoComplete="new-password" required value={f.again} onChange={set('again')} /></Field>
+        <Field label="Kata sandi baru" hint="Minimal 8 karakter."><PasswordInput meter autoComplete="new-password" required value={f.next} onChange={set('next')} /></Field>
+        <Field label="Ulangi kata sandi baru"><PasswordInput autoComplete="new-password" required value={f.again} onChange={set('again')} /></Field>
       </div>
       {err && <p className="rounded-xl bg-coral-100 px-3 py-2 text-sm font-semibold text-coral-700" role="alert">{err}</p>}
       <div className="flex gap-2">
