@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Icon from '../../components/Icon'
+import LocationPhoto from '../../components/LocationPhoto'
 import MapView from '../../components/MapView'
 import { Sheet, Spinner } from '../../components/UI'
 import { api } from '../../services/api'
@@ -53,7 +54,7 @@ function SearchPanel({ field, center, campus, onSelect, onMap, onLocate, onClose
               {local.map((l) => (
                 <li key={l.id}>
                   <button onClick={() => onSelect({ lat: l.lat, lng: l.lng, address: l.name })} className="flex w-full items-center gap-3 rounded-2xl p-3 text-left hover:bg-paper">
-                    <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand-50 text-brand"><Icon name="pin" size={18} /></span>
+                    <LocationPhoto loc={l} className="h-12 w-12 shrink-0 rounded-xl" iconSize={18} />
                     <span className="min-w-0"><span className="block truncate font-semibold">{l.name}</span><span className="block text-xs text-mute">{l.category}</span></span>
                   </button>
                 </li>
@@ -122,6 +123,8 @@ export default function Book() {
 
   const center = cfg?.center || { lat: -7.4478, lng: 112.7183 }
   const services = useMemo(() => cfg?.services || [], [cfg])
+  // destinations with a photo first, then the rest in the admin's order
+  const quick = useMemo(() => { const all = cfg?.locations || []; return [...all.filter((l) => l.has_image), ...all.filter((l) => !l.has_image)].slice(0, 10) }, [cfg])
   useEffect(() => { if (payment === 'qris' && cfg && !cfg.qris_available) setPayment('cash') }, [payment, cfg])
   useEffect(() => { if (services.length && !services.find((s) => s.key === service)) setService(services[0].key) }, [services, service])
 
@@ -247,10 +250,13 @@ export default function Book() {
               <div className="p-5 pt-3">
                 <h2 className="text-xl font-bold">Mau ke mana hari ini?</h2>
                 <p className="mb-4 text-sm text-mute">Pilih tujuan cepat atau cari di peta.</p>
-                <div className="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5 pb-1">
-                  {(cfg?.locations || []).slice(0, 8).map((l) => (
+                <div className="no-scrollbar -mx-5 flex snap-x gap-3 overflow-x-auto px-5 pb-2">
+                  {quick.map((l) => (
                     <button key={l.id} disabled={!pickup} onClick={() => setDropoff({ lat: l.lat, lng: l.lng, address: l.name })}
-                      className="btn-soft btn-sm shrink-0"><Icon name="pin" size={15} />{l.name}</button>
+                      className="group w-36 shrink-0 snap-start overflow-hidden rounded-2xl bg-white text-left ring-1 ring-line transition duration-200 hover:-translate-y-0.5 hover:shadow-lift active:scale-[.97] disabled:opacity-50 disabled:hover:translate-y-0">
+                      <LocationPhoto loc={l} className="h-20 w-full transition-transform duration-300 group-hover:scale-105" />
+                      <span className="block px-2.5 py-2"><span className="block truncate text-sm font-bold">{l.name}</span><span className="block truncate text-xs text-mute">{l.category}</span></span>
+                    </button>
                   ))}
                 </div>
               </div>
