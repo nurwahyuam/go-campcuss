@@ -73,38 +73,60 @@ export default function Users() {
         <input className="field max-w-xs !rounded-full !py-2" placeholder="Cari nama, email, HP" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Cari pengguna" />
       </div>
       {!list ? <PageLoader /> : list.length === 0 ? <Empty icon="users" title="Tidak ada pengguna" text="Coba ubah filter atau kata kunci." /> : (
-        <ul className="grid gap-3 px-5 md:grid-cols-2">
-          {pg.items.map((u) => (
-            <li key={u.id} className="card !p-4">
-              <div className="flex items-center gap-3">
-                <Avatar name={u.name} tone={u.role === 'driver' ? 'sun' : u.role === 'admin' ? 'ink' : 'brand'} />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-bold">{u.name}</p>
-                  <p className="truncate text-xs text-mute">{u.email} · {u.phone}</p>
+        <ul className="grid items-stretch gap-4 px-5 md:grid-cols-2">
+          {pg.items.map((u) => {
+            const dr = u.role === 'driver'
+            const pend = (u.docs_pending || []).length
+            const acts = []
+            if (u.role !== 'admin') {
+              if (u.status !== 'active') acts.push(<button key="st" className="btn-primary btn-sm" onClick={() => setStatus(u, 'active')}>{u.status === 'pending' ? 'Setujui akun' : 'Aktifkan'}</button>)
+              if (dr) acts.push(<button key="dc" className={(pend > 0 ? 'btn-primary' : 'btn-soft') + ' btn-sm'} onClick={() => openDocs(u)}>Periksa dokumen</button>)
+              if (u.qris_status === 'pending' || u.qris_status === 'approved') acts.push(<button key="qr" className={(u.qris_status === 'pending' ? 'btn-primary' : 'btn-soft') + ' btn-sm'} onClick={() => openQris(u)}>{u.qris_status === 'pending' ? 'Periksa QRIS' : 'Lihat QRIS'}</button>)
+              if (dr) acts.push(<button key="ad" className="btn-ghost btn-sm" onClick={() => setAdj(u)}>Sesuaikan tanggungan</button>)
+              if (u.status === 'active') acts.push(<button key="sp" className="btn-danger btn-sm" onClick={() => setStatus(u, 'suspended')}>Tangguhkan</button>)
+            }
+            return (
+              <li key={u.id} className="card flex h-full min-w-0 flex-col !p-0">
+                <div className="flex items-start gap-3 p-4">
+                  <Avatar name={u.name} tone={dr ? 'sun' : u.role === 'admin' ? 'ink' : 'brand'} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <p className="truncate font-bold" title={u.name}>{u.name}</p>
+                    </div>
+                    <p className="truncate text-xs text-mute" title={u.email}>{u.email}</p>
+                    <p className="truncate text-xs text-mute">{u.phone}</p>
+                  </div>
+                  <div className="flex shrink-0 flex-col items-end gap-1.5">
+                    <span className={'chip whitespace-nowrap ' + ST[u.status][1]}>{ST[u.status][0]}</span>
+                    <span className="rounded-full bg-paper px-2.5 py-0.5 text-[11px] font-bold capitalize text-ink-soft ring-1 ring-line">{u.role}</span>
+                  </div>
                 </div>
-                <span className={'chip ' + ST[u.status][1]}>{ST[u.status][0]}</span>
-              </div>
-              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-mute">
-                <span className="font-semibold capitalize text-ink">{u.role}</span>
-                {u.vehicle && <span>{u.vehicle.model} · {u.vehicle.plate}</span>}
-                {u.role === 'driver' && <span>★ {u.rating ? u.rating.toFixed(1) : '—'}</span>}
-                {u.role === 'driver' && (u.profile_complete ? <span className="chip bg-mint-100 text-mint-700">Dokumen disetujui</span>
-                  : (u.docs_pending || []).length > 0 ? <span className="chip bg-sun-100 text-sun-600">Dokumen menunggu periksa {(u.docs_pending || []).length}</span>
-                  : <span className="chip bg-coral-100 text-coral-700">Dokumen kurang {(u.docs_missing || []).length}</span>)}
-                {u.qris_status && <span className={'chip ' + QR[u.qris_status][1]}>{QR[u.qris_status][0]}</span>}
-                {u.role === 'driver' && <span className={'ml-auto font-bold ' + (u.overdue ? 'text-coral-700' : 'text-ink')}>Tanggungan {idr(u.dues)}{u.overdue ? ' · telat' : ''}</span>}
-              </div>
-              {u.role !== 'admin' && (
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {u.status !== 'active' && <button className="btn-primary btn-sm" onClick={() => setStatus(u, 'active')}>{u.status === 'pending' ? 'Setujui' : 'Aktifkan'}</button>}
-                  {u.status === 'active' && <button className="btn-danger btn-sm" onClick={() => setStatus(u, 'suspended')}>Tangguhkan</button>}
-                  {(u.qris_status === 'pending' || u.qris_status === 'approved') && <button className={u.qris_status === 'pending' ? 'btn-primary btn-sm' : 'btn-ghost btn-sm'} onClick={() => openQris(u)}>{u.qris_status === 'pending' ? 'Periksa QRIS' : 'Lihat QRIS'}</button>}
-                  {u.role === 'driver' && <button className={(u.docs_pending || []).length > 0 ? 'btn-primary btn-sm' : 'btn-soft btn-sm'} onClick={() => openDocs(u)}>Periksa dokumen</button>}
-                  {u.role === 'driver' && <button className="btn-ghost btn-sm" onClick={() => setAdj(u)}>Sesuaikan tanggungan</button>}
-                </div>
-              )}
-            </li>
-          ))}
+
+                {dr && (
+                  <dl className="grid grid-cols-3 gap-2 px-4 text-xs">
+                    <div className="min-w-0 rounded-2xl bg-paper px-3 py-2"><dt className="text-mute">Kendaraan</dt><dd className="truncate font-bold" title={u.vehicle ? u.vehicle.model : ''}>{u.vehicle ? u.vehicle.model : '—'}</dd><dd className="truncate text-mute">{u.vehicle ? u.vehicle.plate : ''}</dd></div>
+                    <div className="min-w-0 rounded-2xl bg-paper px-3 py-2"><dt className="text-mute">Rating</dt><dd className="truncate font-bold">★ {u.rating ? u.rating.toFixed(1) : '—'}</dd></div>
+                    <div className={'min-w-0 rounded-2xl px-3 py-2 ' + (u.overdue ? 'bg-coral-100 text-coral-700' : 'bg-paper')}><dt className={u.overdue ? '' : 'text-mute'}>Tanggungan</dt><dd className="truncate font-bold">{idr(u.dues)}</dd>{u.overdue && <dd className="font-semibold">Telat</dd>}</div>
+                  </dl>
+                )}
+
+                {(dr || u.qris_status) && (
+                  <div className="flex flex-wrap gap-1.5 px-4 pt-3">
+                    {dr && (u.profile_complete ? <span className="chip bg-mint-100 text-mint-700">Dokumen disetujui</span>
+                      : pend > 0 ? <span className="chip bg-sun-100 text-sun-600">{pend} dokumen menunggu</span>
+                      : <span className="chip bg-coral-100 text-coral-700">{(u.docs_missing || []).length} dokumen kurang</span>)}
+                    {u.qris_status && <span className={'chip ' + QR[u.qris_status][1]}>{QR[u.qris_status][0]}</span>}
+                  </div>
+                )}
+
+                {u.role === 'admin' && <p className="px-4 text-xs text-mute">Akun admin tidak bisa diubah dari halaman ini.</p>}
+                <div className="mt-auto" />
+                {acts.length > 0 ? (
+                  <div className="mt-4 grid grid-cols-2 gap-2 border-t border-line p-3 [&>*:last-child:nth-child(odd)]:col-span-2 [&>*]:justify-center">{acts}</div>
+                ) : <div className="pb-4" />}
+              </li>
+            )
+          })}
         </ul>
       )}
       {list && list.length > 0 && <div className="px-5"><Pager pg={pg} /></div>}
