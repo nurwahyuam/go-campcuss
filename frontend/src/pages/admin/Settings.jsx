@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '../../components/Icon'
 import { PageHead } from '../../components/Layouts'
+import LocationPhoto, { locImageUrl } from '../../components/LocationPhoto'
 import MapView from '../../components/MapView'
 import PayInfoEditor from '../../components/PayInfoEditor'
 import { Field, Modal, PageLoader, Spinner } from '../../components/UI'
 import { api } from '../../services/api'
 import { useToast } from '../../context/AppContext'
+import { toDataUrl } from '../../utils/image'
 
 const num = (v) => (v === '' ? '' : Number(v))
 
@@ -33,7 +35,9 @@ export default function Settings() {
   const [saved, setSaved] = useState('')
   const [locs, setLocs] = useState([])
   const [busy, setBusy] = useState(false)
-  const [edit, setEdit] = useState(null) // location being edited/added
+  const [edit, setEdit] = useState(null) // location being edited/added; edit.photo = new photo (data URL) or null to remove, undefined to keep
+  const [imgV, setImgV] = useState(1) // bumps after a photo changes, so thumbnails reload
+  const photoInput = useRef(null)
   const [tab, setTab] = useState(() => { const h = window.location.hash.slice(1); return TABS.some((t) => t.id === h) ? h : 'umum' })
 
   const load = () => api('/admin/settings').then((d) => { setS(d.settings); setSaved(JSON.stringify(d.settings)); setLocs(d.locations) })
@@ -60,9 +64,20 @@ export default function Settings() {
     e.preventDefault()
     try {
       const body = { name: edit.name, category: edit.category, lat: Number(edit.lat), lng: Number(edit.lng) }
-      edit.id ? await api(`/admin/locations/${edit.id}`, { method: 'PUT', body }) : await api('/admin/locations', { method: 'POST', body })
-      setEdit(null); const d = await api('/admin/settings'); setLocs(d.locations); toast({ title: 'Lokasi tersimpan', kind: 'success' })
+      const saved = edit.id ? await api(`/admin/locations/${edit.id}`, { method: 'PUT', body }) : await api('/admin/locations', { method: 'POST', body })
+      try {
+        if (edit.photo) await api(`/admin/locations/${saved.id}/image`, { method: 'PUT', body: { image: edit.photo } })
+        else if (edit.photo === null && edit.has_image) await api(`/admin/locations/${saved.id}/image`, { method: 'DELETE' })
+      } catch (x) { toast({ title: 'Lokasi tersimpan, tapi foto gagal diunggah', body: x.message, kind: 'error' }) }
+      setEdit(null); setImgV((n) => n + 1); const d = await api('/admin/settings'); setLocs(d.locations); toast({ title: 'Lokasi tersimpan', kind: 'success' })
     } catch (x) { toast({ title: x.message, kind: 'error' }) }
+  }
+  const pickPhoto = async (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    try { setEdit((cur) => ({ ...cur, photo: undefined, photoBusy: true })); const url = await toDataUrl(file, 960); setEdit((cur) => ({ ...cur, photo: url, photoBusy: false })) }
+    catch (x) { setEdit((cur) => ({ ...cur, photoBusy: false })); toast({ title: 'Foto belum bisa dipakai', body: x.message, kind: 'error' }) }
   }
   const delLoc = async (l) => { try { await api(`/admin/locations/${l.id}`, { method: 'DELETE' }); const d = await api('/admin/settings'); setLocs(d.locations) } catch (x) { toast({ title: x.message, kind: 'error' }) } }
 
@@ -148,12 +163,12 @@ export default function Settings() {
       {tab === 'lokasi' && (
         <section role="tabpanel" id="panel-lokasi" aria-labelledby="tab-lokasi" className="card mx-5">
           <div className="mb-1 flex items-center justify-between gap-3"><h2 className="text-lg font-bold">Lokasi kampus</h2><button className="btn-soft btn-sm" onClick={() => setEdit({ name: '', category: 'Gedung', lat: s.center_lat, lng: s.center_lng })}><Icon name="plus" size={16} />Tambah lokasi</button></div>
-          <p className="mb-3 text-sm text-mute">Titik yang bisa dipilih customer sebagai jemput atau tujuan. Disimpan langsung.</p>
+          <p className="mb-3 text-sm text-mute">Titik yang bisa dipilih customer sebagai jemput atau tujuan. Foto gedung tampil di rekomendasi tujuan customer.</p>
           {locs.length === 0 && <p className="rounded-2xl bg-paper p-6 text-center text-sm text-mute">Belum ada lokasi. Tambahkan gedung, gerbang, atau fasilitas kampus.</p>}
           <ul className="divide-y divide-line">
             {locs.map((l) => (
               <li key={l.id} className="flex items-center gap-3 py-3">
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand"><Icon name="pin" size={18} /></span>
+                <LocationPhoto loc={l} v={imgV} className="h-14 w-14 shrink-0 rounded-xl" iconSize={20} />
                 <div className="min-w-0 flex-1"><p className="truncate font-semibold">{l.name}</p><p className="truncate text-xs text-mute">{l.category} · {l.lat.toFixed(5)}, {l.lng.toFixed(5)}</p></div>
                 <button className="grid h-9 w-9 place-items-center rounded-xl text-mute hover:bg-paper" onClick={() => setEdit(l)} aria-label={`Ubah ${l.name}`}><Icon name="edit" size={17} /></button>
                 <button className="grid h-9 w-9 place-items-center rounded-xl text-coral-700 hover:bg-coral-100" onClick={() => delLoc(l)} aria-label={`Hapus ${l.name}`}><Icon name="trash" size={17} /></button>
@@ -169,6 +184,25 @@ export default function Settings() {
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Nama"><input className="field" required maxLength={60} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field>
               <Field label="Kategori"><input className="field" maxLength={30} value={edit.category} onChange={(e) => setEdit({ ...edit, category: e.target.value })} /></Field>
+            </div>
+            <div>
+              <p className="mb-1.5 text-sm font-semibold">Foto lokasi</p>
+              {(() => {
+                const shown = edit.photo ? edit.photo : edit.photo === null || !edit.has_image ? '' : locImageUrl(edit.id, imgV)
+                return (
+                  <div className="flex flex-wrap items-center gap-4">
+                    <div className="grid h-28 w-44 shrink-0 place-items-center overflow-hidden rounded-2xl bg-paper ring-1 ring-line">
+                      {edit.photoBusy ? <Spinner /> : shown ? <img src={shown} alt="Pratinjau foto lokasi" className="h-full w-full object-cover" /> : <span className="px-3 text-center text-xs text-mute">Belum ada foto</span>}
+                    </div>
+                    <div className="space-y-2">
+                      <input ref={photoInput} type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={pickPhoto} aria-label="Pilih foto lokasi" />
+                      <button type="button" className="btn-soft btn-sm" onClick={() => photoInput.current?.click()}><Icon name="image" size={16} />{shown ? 'Ganti foto' : 'Unggah foto'}</button>
+                      {shown && <button type="button" className="btn-ghost btn-sm block" onClick={() => setEdit({ ...edit, photo: null })}>Hapus foto</button>}
+                      <p className="max-w-[16rem] text-xs text-mute">JPG, PNG, atau WebP. Otomatis dikecilkan. Tampil di daftar tujuan customer.</p>
+                    </div>
+                  </div>
+                )
+              })()}
             </div>
             <p className="text-sm text-mute">Ketuk peta untuk menentukan titik.</p>
             <div className="h-64 overflow-hidden rounded-2xl ring-1 ring-line">
