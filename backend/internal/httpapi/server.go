@@ -54,6 +54,7 @@ func (a *Server) Handler() http.Handler {
 
 	// public
 	mux.HandleFunc("GET /api/config", a.handleConfig)
+	mux.HandleFunc("GET /api/locations/{id}/image", a.handleLocationImage)
 	mux.HandleFunc("POST /api/auth/register", a.handleRegister)
 	mux.HandleFunc("POST /api/auth/login", a.handleLogin)
 
@@ -118,6 +119,8 @@ func (a *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/admin/locations", adm(a.handleAdminAddLocation))
 	mux.HandleFunc("PUT /api/admin/locations/{id}", adm(a.handleAdminEditLocation))
 	mux.HandleFunc("DELETE /api/admin/locations/{id}", adm(a.handleAdminDelLocation))
+	mux.HandleFunc("PUT /api/admin/locations/{id}/image", adm(a.handleAdminSetLocationImage))
+	mux.HandleFunc("DELETE /api/admin/locations/{id}/image", adm(a.handleAdminDelLocationImage))
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "Endpoint tidak ditemukan")

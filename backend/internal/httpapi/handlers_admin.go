@@ -1,8 +1,12 @@
 package httpapi
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -320,7 +324,7 @@ func (a *Server) handleAdminResolve(w http.ResponseWriter, r *http.Request) {
 func (a *Server) handleAdminGetSettings(w http.ResponseWriter, r *http.Request) {
 	a.s.Mu.RLock()
 	defer a.s.Mu.RUnlock()
-	writeJSON(w, 200, map[string]any{"settings": a.s.DB.Settings, "locations": a.s.DB.Locations})
+	writeJSON(w, 200, map[string]any{"settings": a.s.DB.Settings, "locations": domain.LocationViews(a.s.DB.Locations)})
 }
 
 func (a *Server) handleAdminPutSettings(w http.ResponseWriter, r *http.Request) {
@@ -385,6 +389,7 @@ func (a *Server) handleAdminAddLocation(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	l.ID = store.NewID()
+	l.Image = "" // photos go through PUT /admin/locations/{id}/image, which validates them
 	a.s.Mu.Lock()
 	if len(a.s.DB.Locations) >= 200 {
 		a.s.Mu.Unlock()
@@ -394,7 +399,7 @@ func (a *Server) handleAdminAddLocation(w http.ResponseWriter, r *http.Request) 
 	a.s.DB.Locations = append(a.s.DB.Locations, &l)
 	a.s.MarkDirty()
 	a.s.Mu.Unlock()
-	writeJSON(w, 201, l)
+	writeJSON(w, 201, l.View())
 }
 
 func (a *Server) handleAdminEditLocation(w http.ResponseWriter, r *http.Request) {
@@ -412,7 +417,7 @@ func (a *Server) handleAdminEditLocation(w http.ResponseWriter, r *http.Request)
 		if x.ID == r.PathValue("id") {
 			x.Name, x.Category, x.Lat, x.Lng = l.Name, l.Category, l.Lat, l.Lng
 			a.s.MarkDirty()
-			writeJSON(w, 200, x)
+			writeJSON(w, 200, x.View())
 			return
 		}
 	}
@@ -432,4 +437,79 @@ func (a *Server) handleAdminDelLocation(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	writeErr(w, 404, "Lokasi tidak ditemukan")
+}
+
+// handleAdminSetLocationImage stores the photo of a campus place (PNG/JPEG/WebP, up to 300 KB).
+func (a *Server) handleAdminSetLocationImage(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Image string `json:"image"`
+	}
+	if !decode(w, r, &b) {
+		return
+	}
+	if !validQris(b.Image) {
+		writeErr(w, 400, "Gambar harus PNG, JPG, atau WebP dan maksimal 300 KB")
+		return
+	}
+	a.s.Mu.Lock()
+	defer a.s.Mu.Unlock()
+	for _, x := range a.s.DB.Locations {
+		if x.ID == r.PathValue("id") {
+			x.Image = b.Image
+			a.s.MarkDirty()
+			writeJSON(w, 200, x.View())
+			return
+		}
+	}
+	writeErr(w, 404, "Lokasi tidak ditemukan")
+}
+
+func (a *Server) handleAdminDelLocationImage(w http.ResponseWriter, r *http.Request) {
+	a.s.Mu.Lock()
+	defer a.s.Mu.Unlock()
+	for _, x := range a.s.DB.Locations {
+		if x.ID == r.PathValue("id") {
+			x.Image = ""
+			a.s.MarkDirty()
+			writeJSON(w, 200, x.View())
+			return
+		}
+	}
+	writeErr(w, 404, "Lokasi tidak ditemukan")
+}
+
+// handleLocationImage serves a place photo as real image bytes so <img> tags can cache it. It is public
+// like the location list itself: an <img> cannot send the login token, and the photo shows a campus building.
+func (a *Server) handleLocationImage(w http.ResponseWriter, r *http.Request) {
+	a.s.Mu.RLock()
+	var img string
+	for _, x := range a.s.DB.Locations {
+		if x.ID == r.PathValue("id") {
+			img = x.Image
+			break
+		}
+	}
+	a.s.Mu.RUnlock()
+	i := strings.Index(img, ",")
+	if i < 0 {
+		http.NotFound(w, r)
+		return
+	}
+	raw, err := base64.StdEncoding.DecodeString(img[i+1:])
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	sum := sha256.Sum256(raw)
+	etag := `"` + hex.EncodeToString(sum[:8]) + `"`
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", "public, no-cache") // always revalidate, so a replaced photo shows up at once
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.Header().Set("Content-Type", http.DetectContentType(raw))
+	w.Header().Set("Content-Length", strconv.Itoa(len(raw)))
+	_, _ = w.Write(raw)
 }

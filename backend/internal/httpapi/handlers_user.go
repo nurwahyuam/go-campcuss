@@ -29,7 +29,7 @@ func (a *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{
 		"campus_name": st.CampusName, "center": map[string]float64{"lat": st.CenterLat, "lng": st.CenterLng},
-		"services": svcs, "locations": a.s.DB.Locations,
+		"services": svcs, "locations": domain.LocationViews(a.s.DB.Locations),
 		"min_topup": st.MinTopup, "min_withdraw": st.MinWithdraw,
 		"topup_instructions": st.TopupInstructions, "fee_pct": st.PlatformFeePct,
 		"qris_available": a.qrisAvailableLocked(),

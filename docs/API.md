@@ -84,6 +84,8 @@ Error selalu berbentuk `{"error": "pesan"}` dengan status HTTP yang sesuai (400,
 | POST | `/admin/requests/{id}/approve` · `/reject` | `{note}` |
 | GET / PUT | `/admin/settings` | Tarif, biaya platform, radius, batas waktu, instruksi bayar tanggungan |
 | POST / PUT / DELETE | `/admin/locations[/{id}]` | Kelola lokasi kampus |
+| PUT / DELETE | `/admin/locations/{id}/image` | Unggah (`{image}` data URL PNG/JPG/WebP, maks 300 KB) atau hapus foto lokasi |
+| GET | `/locations/{id}/image` | Foto lokasi sebagai gambar asli (publik, pakai ETag). `/config` hanya memuat `has_image` |
 
 ## Event realtime (SSE)
 

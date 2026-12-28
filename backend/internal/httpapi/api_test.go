@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -1089,5 +1090,83 @@ func TestOrderChatLivesOnlyWhileOrderIsActive(t *testing.T) {
 	e.call("POST", "/orders/"+o2.ID+"/cancel", cust, map[string]string{"reason": "batal"}, nil)
 	if e.api.ChatRooms() != 0 {
 		t.Fatalf("chat must be deleted when the order is cancelled, rooms = %d", e.api.ChatRooms())
+	}
+}
+
+func TestCampusLocationPhoto(t *testing.T) {
+	e := newEnv(t)
+	adm := e.login("admin@test.id", "Admin#12345")
+	cust := e.login("budi@campcuss.id", "Demo#12345")
+
+	var loc map[string]any
+	if c := e.call("POST", "/admin/locations", adm, map[string]any{"name": "Gedung Rektorat", "category": "Gedung", "lat": -7.4478, "lng": 112.7183, "image": tinyPNG}, &loc); c != 201 {
+		t.Fatalf("add location: %d", c)
+	}
+	id := loc["id"].(string)
+	if loc["has_image"] != false || loc["image"] != nil {
+		t.Fatalf("a photo sent while creating must be ignored (it goes through the validated endpoint): %v", loc)
+	}
+	if c := e.call("PUT", "/admin/locations/"+id+"/image", cust, map[string]string{"image": tinyPNG}, nil); c != 403 {
+		t.Fatalf("customer must not set a photo: %d", c)
+	}
+	for name, img := range map[string]string{"text": "data:image/png;base64,SGVsbG8gd29ybGQ=", "svg": "data:image/svg+xml;base64,PHN2Zy8+", "empty": ""} {
+		if c := e.call("PUT", "/admin/locations/"+id+"/image", adm, map[string]string{"image": img}, nil); c != 400 {
+			t.Fatalf("%s accepted: %d", name, c)
+		}
+	}
+	if c := e.call("PUT", "/admin/locations/nope/image", adm, map[string]string{"image": tinyPNG}, nil); c != 404 {
+		t.Fatalf("unknown location: %d", c)
+	}
+	if c := e.call("PUT", "/admin/locations/"+id+"/image", adm, map[string]string{"image": tinyPNG}, &loc); c != 200 || loc["has_image"] != true {
+		t.Fatalf("set photo: %d %v", c, loc)
+	}
+
+	// list responses carry a flag, never the photo itself
+	var cfg struct {
+		Locations []map[string]any `json:"locations"`
+	}
+	e.call("GET", "/config", "", nil, &cfg)
+	found := false
+	for _, l := range cfg.Locations {
+		if _, heavy := l["image"]; heavy {
+			t.Fatalf("config leaks the photo: %v", l)
+		}
+		if l["id"] == id {
+			found = l["has_image"] == true
+		}
+	}
+	if !found {
+		t.Fatal("config should flag the location as having a photo")
+	}
+
+	// served as real bytes, public, revalidated with an ETag
+	res, err := http.Get(e.url + "/api/locations/" + id + "/image")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 200 || res.Header.Get("Content-Type") != "image/png" || len(body) == 0 || res.Header.Get("ETag") == "" {
+		t.Fatalf("image: %d %s len=%d etag=%q", res.StatusCode, res.Header.Get("Content-Type"), len(body), res.Header.Get("ETag"))
+	}
+	req, _ := http.NewRequest("GET", e.url+"/api/locations/"+id+"/image", nil)
+	req.Header.Set("If-None-Match", res.Header.Get("ETag"))
+	res2, _ := http.DefaultClient.Do(req)
+	res2.Body.Close()
+	if res2.StatusCode != 304 {
+		t.Fatalf("unchanged photo should answer 304, got %d", res2.StatusCode)
+	}
+
+	// editing the text keeps the photo; deleting the photo removes it
+	if c := e.call("PUT", "/admin/locations/"+id, adm, map[string]any{"name": "Rektorat", "category": "Gedung", "lat": -7.4478, "lng": 112.7183}, &loc); c != 200 || loc["has_image"] != true {
+		t.Fatalf("edit must keep the photo: %d %v", c, loc)
+	}
+	if c := e.call("DELETE", "/admin/locations/"+id+"/image", adm, nil, &loc); c != 200 || loc["has_image"] != false {
+		t.Fatalf("delete photo: %d %v", c, loc)
+	}
+	res3, _ := http.Get(e.url + "/api/locations/" + id + "/image")
+	res3.Body.Close()
+	if res3.StatusCode != 404 {
+		t.Fatalf("removed photo should be 404, got %d", res3.StatusCode)
 	}
 }

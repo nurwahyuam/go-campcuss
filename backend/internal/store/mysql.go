@@ -64,6 +64,7 @@ func migrate(db *sql.DB) error {
 		{"users", "doc_sim", "MEDIUMTEXT NULL"},
 		{"users", "doc_review", "TEXT NULL"},
 		{"users", "avatar", "MEDIUMTEXT NULL"},
+		{"locations", "image", "MEDIUMTEXT NULL"},
 		{"wallet_requests", "proof", "MEDIUMTEXT NULL"},
 		{"settings", "pay_methods", "TEXT NULL"},
 		{"settings", "pay_qris", "MEDIUMTEXT NULL"},
@@ -135,7 +136,7 @@ var (
 		"created_at", "accepted_at", "arrived_at", "started_at", "completed_at", "paid_at", "cancelled_at"}}
 	tTxs      = table{"transactions", []string{"id", "user_id", "type", "amount", "balance", "order_id", "note", "created_at"}}
 	tRequests = table{"wallet_requests", []string{"id", "user_id", "type", "amount", "note", "status", "resolve_note", "created_at", "resolved_at", "proof"}}
-	tLocs     = table{"locations", []string{"id", "name", "category", "lat", "lng", "sort_order"}}
+	tLocs     = table{"locations", []string{"id", "name", "category", "lat", "lng", "sort_order", "image"}}
 	tServices = table{"services", []string{"service_key", "name", "description", "vehicle", "base_fare", "per_km", "min_fare", "enabled", "sort_order"}}
 	tSettings = table{"settings", []string{"id", "campus_name", "center_lat", "center_lng", "platform_fee_pct",
 		"search_radius_km", "search_timeout_sec", "max_distance_km", "min_topup", "min_withdraw", "topup_instructions", "pay_methods", "pay_qris"}}
@@ -261,7 +262,7 @@ func rowsOf(db *domain.DB) []tableRows {
 	}
 	locs := tableRows{t: tLocs, deletable: true}
 	for i, l := range db.Locations {
-		locs.rows = append(locs.rows, row{l.ID, clip(l.Name, 60), clip(l.Category, 30), l.Lat, l.Lng, i})
+		locs.rows = append(locs.rows, row{l.ID, clip(l.Name, 60), clip(l.Category, 30), l.Lat, l.Lng, i, nstr(l.Image)})
 	}
 	svcs := tableRows{t: tServices, deletable: true}
 	for i, s := range db.Settings.Services {
@@ -388,9 +389,11 @@ func (m *MySQL) Load() (*domain.DB, error) {
 	if err := m.each(tLocs.selectAll("`sort_order`, `id`"), func(r *sql.Rows) error {
 		var l domain.Location
 		var order int
-		if err := r.Scan(&l.ID, &l.Name, &l.Category, &l.Lat, &l.Lng, &order); err != nil {
+		var img sql.NullString
+		if err := r.Scan(&l.ID, &l.Name, &l.Category, &l.Lat, &l.Lng, &order, &img); err != nil {
 			return err
 		}
+		l.Image = img.String
 		out.Locations = append(out.Locations, &l)
 		return nil
 	}); err != nil {
