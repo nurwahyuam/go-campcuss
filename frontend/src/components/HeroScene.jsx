@@ -404,14 +404,14 @@ const HUD = [
   { icon: 'check', t: 'Sampai di tujuan', s: 'Tunai atau QRIS' },
 ]
 
-export default function HeroScene() {
+export default function HeroScene({ hud: showHud = true }) {
   const [hud, setHud] = useState({ phase: 0, eta: 3 })
   const still = useMemo(() => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches, [])
   const h = HUD[hud.phase]
   return (
     <div className="relative">
       <Scene onHud={setHud} still={still} />
-      <div className="mt-1 px-3 sm:absolute sm:bottom-3 sm:left-2 sm:mt-0 sm:w-[300px] sm:px-0">
+      {showHud && <div className="mt-1 px-3 sm:absolute sm:bottom-3 sm:left-2 sm:mt-0 sm:w-[300px] sm:px-0">
         <div className="rounded-3xl bg-white/95 p-4 shadow-lift ring-1 ring-line backdrop-blur" aria-live="polite">
           <div className="flex items-center gap-3">
             <span className={'grid h-11 w-11 shrink-0 place-items-center rounded-2xl transition-colors duration-300 ' + (hud.phase === 3 ? 'bg-mint-100 text-mint-700' : 'bg-brand-50 text-brand')}><Icon name={h.icon} /></span>
@@ -427,7 +427,7 @@ export default function HeroScene() {
           </div>
           <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-paper"><div data-ref="hudbar" className="h-full w-0 rounded-full bg-brand" /></div>
         </div>
-      </div>
+      </div>}
     </div>
   )
 }
