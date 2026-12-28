@@ -120,6 +120,7 @@ CREATE TABLE IF NOT EXISTS locations (
   lat        DOUBLE      NOT NULL,
   lng        DOUBLE      NOT NULL,
   sort_order INT         NOT NULL DEFAULT 0,
+  image      MEDIUMTEXT  NULL,
   PRIMARY KEY (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

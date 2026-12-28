@@ -193,7 +193,7 @@ func fixture() *domain.DB {
 			"r2": {ID: "r2", UserID: "u2", Type: "withdraw", Amount: 20000, Status: "pending", CreatedAt: ts(11)},
 		},
 		Locations: []*domain.Location{
-			{ID: "l1", Name: "Gerbang", Category: "Gerbang", Lat: -7.4478, Lng: 112.7183},
+			{ID: "l1", Name: "Gerbang", Category: "Gerbang", Lat: -7.4478, Lng: 112.7183, Image: "data:image/png;base64,AAAV"},
 			{ID: "l2", Name: "Kantin", Category: "Makan", Lat: -7.449, Lng: 112.72},
 		},
 	}
@@ -405,7 +405,7 @@ func TestMySQLMigratesOlderDatabases(t *testing.T) {
 			alters = append(alters, c.query)
 		}
 	}
-	want := []string{"paid_at", "qris_image", "qris_status", "dues", "due_since", "doc_photo", "doc_ktp", "doc_ktm", "doc_sim", "doc_review", "avatar", "proof", "pay_methods", "pay_qris"}
+	want := []string{"paid_at", "qris_image", "qris_status", "dues", "due_since", "doc_photo", "doc_ktp", "doc_ktm", "doc_sim", "doc_review", "avatar", "image", "proof", "pay_methods", "pay_qris"}
 	ok := len(alters) == len(want)
 	for i := 0; ok && i < len(want); i++ {
 		ok = strings.Contains(alters[i], want[i])

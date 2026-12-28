@@ -359,6 +359,30 @@ type Location struct {
 	Category string  `json:"category"`
 	Lat      float64 `json:"lat"`
 	Lng      float64 `json:"lng"`
+	Image    string  `json:"image,omitempty"` // photo of the place as a data URL, served by GET /api/locations/{id}/image
+}
+
+// LocationView is what list responses carry: never the heavy photo itself, only whether there is one.
+type LocationView struct {
+	ID       string  `json:"id"`
+	Name     string  `json:"name"`
+	Category string  `json:"category"`
+	Lat      float64 `json:"lat"`
+	Lng      float64 `json:"lng"`
+	HasImage bool    `json:"has_image"`
+}
+
+func (l *Location) View() LocationView {
+	return LocationView{ID: l.ID, Name: l.Name, Category: l.Category, Lat: l.Lat, Lng: l.Lng, HasImage: l.Image != ""}
+}
+
+// LocationViews converts a slice for a list response (never nil, so JSON shows []).
+func LocationViews(in []*Location) []LocationView {
+	out := make([]LocationView, 0, len(in))
+	for _, l := range in {
+		out = append(out, l.View())
+	}
+	return out
 }
 
 type ServiceCfg struct {
