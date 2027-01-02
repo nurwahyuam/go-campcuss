@@ -1170,3 +1170,47 @@ func TestCampusLocationPhoto(t *testing.T) {
 		t.Fatalf("removed photo should be 404, got %d", res3.StatusCode)
 	}
 }
+
+// The mobile app picks fixed campus points by id; the server must use ITS coordinates, not the client's.
+func TestOrderFixedCampusPoints(t *testing.T) {
+	e := newEnv(t)
+	cust := e.login("budi@campcuss.id", "Demo#12345")
+	var cfg struct {
+		Locations []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"locations"`
+	}
+	e.call("GET", "/config", "", nil, &cfg)
+	if len(cfg.Locations) < 2 {
+		t.Fatalf("need 2 locations, got %d", len(cfg.Locations))
+	}
+	a, b := cfg.Locations[0], cfg.Locations[1]
+	forged := map[string]any{"lat": 0.0, "lng": 0.0, "address": "forged"}
+	var f struct {
+		Fare       int64   `json:"fare"`
+		DistanceKm float64 `json:"distance_km"`
+	}
+	if c := e.call("POST", "/fare", cust, map[string]any{"service": "ride", "pickup_id": a.ID, "dropoff_id": b.ID, "pickup": forged, "dropoff": forged}, &f); c != 200 || f.Fare <= 0 || f.DistanceKm <= 0 {
+		t.Fatalf("fare by id: %d %+v", c, f)
+	}
+	if c := e.call("POST", "/fare", cust, map[string]any{"service": "ride", "pickup_id": a.ID, "dropoff_id": a.ID}, nil); c != 400 {
+		t.Fatalf("same point: %d", c)
+	}
+	if c := e.call("POST", "/fare", cust, map[string]any{"service": "ride", "pickup_id": a.ID, "dropoff_id": "nope"}, nil); c != 400 {
+		t.Fatalf("unknown id: %d", c)
+	}
+	var o struct {
+		Pickup struct {
+			Lat     float64
+			Address string
+		} `json:"pickup"`
+		Dropoff struct{ Address string } `json:"dropoff"`
+	}
+	if c := e.call("POST", "/orders", cust, map[string]any{"service": "ride", "pickup_id": a.ID, "dropoff_id": b.ID, "pickup": forged, "dropoff": forged, "payment": "cash"}, &o); c != 201 {
+		t.Fatalf("order by id: %d", c)
+	}
+	if o.Pickup.Address != a.Name || o.Dropoff.Address != b.Name || o.Pickup.Lat == 0 {
+		t.Fatalf("client coordinates were not ignored: %+v", o)
+	}
+}
