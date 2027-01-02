@@ -1177,8 +1177,10 @@ func TestOrderFixedCampusPoints(t *testing.T) {
 	cust := e.login("budi@campcuss.id", "Demo#12345")
 	var cfg struct {
 		Locations []struct {
-			ID   string `json:"id"`
-			Name string `json:"name"`
+			ID   string  `json:"id"`
+			Name string  `json:"name"`
+			Lat  float64 `json:"lat"`
+			Lng  float64 `json:"lng"`
 		} `json:"locations"`
 	}
 	e.call("GET", "/config", "", nil, &cfg)
@@ -1201,6 +1203,7 @@ func TestOrderFixedCampusPoints(t *testing.T) {
 		t.Fatalf("unknown id: %d", c)
 	}
 	var o struct {
+		ID     string `json:"id"`
 		Pickup struct {
 			Lat     float64
 			Address string
@@ -1212,5 +1215,39 @@ func TestOrderFixedCampusPoints(t *testing.T) {
 	}
 	if o.Pickup.Address != a.Name || o.Dropoff.Address != b.Name || o.Pickup.Lat == 0 {
 		t.Fatalf("client coordinates were not ignored: %+v", o)
+	}
+
+	if c := e.call("POST", "/orders/"+o.ID+"/cancel", cust, map[string]any{}, nil); c != 200 {
+		t.Fatalf("cancel: %d", c)
+	}
+	// pickup from the customer's own GPS (a point ~300 m from location a), destination a fixed campus point
+	gps := map[string]any{"lat": a.Lat + 0.0027, "lng": a.Lng, "address": "Lokasi saya (dekat " + a.Name + ")"}
+	var g struct {
+		Fare       int64   `json:"fare"`
+		DistanceKm float64 `json:"distance_km"`
+	}
+	if c := e.call("POST", "/fare", cust, map[string]any{"service": "ride", "pickup": gps, "dropoff_id": b.ID}, &g); c != 200 || g.Fare <= 0 {
+		t.Fatalf("fare from GPS: %d %+v", c, g)
+	}
+	var og struct {
+		Pickup struct {
+			Lat     float64
+			Address string
+		} `json:"pickup"`
+		Dropoff struct{ Address string } `json:"dropoff"`
+	}
+	if c := e.call("POST", "/orders", cust, map[string]any{"service": "ride", "pickup": gps, "dropoff_id": b.ID, "dropoff": forged, "payment": "cash"}, &og); c != 201 {
+		t.Fatalf("order from GPS: %d", c)
+	}
+	if og.Pickup.Lat != a.Lat+0.0027 || og.Dropoff.Address != b.Name {
+		t.Fatalf("GPS pickup / fixed dropoff wrong: %+v", og)
+	}
+	for name, bad := range map[string]map[string]any{"zero": {"lat": 0.0, "lng": 0.0}, "range": {"lat": 200.0, "lng": 10.0}} {
+		if c := e.call("POST", "/fare", cust, map[string]any{"service": "ride", "pickup": bad, "dropoff_id": b.ID}, nil); c != 400 {
+			t.Fatalf("%s GPS accepted: %d", name, c)
+		}
+	}
+	if c := e.call("POST", "/fare", cust, map[string]any{"service": "ride", "pickup": gps, "dropoff_id": "nope"}, nil); c != 400 {
+		t.Fatalf("unknown dropoff: %d", c)
 	}
 }
