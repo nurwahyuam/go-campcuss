@@ -17,6 +17,36 @@ type fareReq struct {
 	Dropoff     domain.Place `json:"dropoff"`
 	DistanceKm  float64      `json:"distance_km"`
 	DurationMin int          `json:"duration_min"`
+	// Optional fixed points (campus location ids, used by the mobile app). When given, the server
+	// takes coordinates and address from the admin's location list and ignores client coordinates.
+	PickupID  string `json:"pickup_id"`
+	DropoffID string `json:"dropoff_id"`
+}
+
+// resolveFixedLocked fills Pickup/Dropoff from campus locations when ids are sent. Needs Mu held.
+func (a *Server) resolveFixedLocked(q *fareReq) string {
+	if q.PickupID == "" && q.DropoffID == "" {
+		return ""
+	}
+	find := func(id string) *domain.Location {
+		for _, l := range a.s.DB.Locations {
+			if l.ID == id {
+				return l
+			}
+		}
+		return nil
+	}
+	p, d := find(q.PickupID), find(q.DropoffID)
+	if p == nil || d == nil {
+		return "Titik jemput/tujuan tidak dikenal"
+	}
+	if p.ID == d.ID {
+		return "Lokasi jemput dan tujuan tidak boleh sama"
+	}
+	q.Pickup = domain.Place{Lat: p.Lat, Lng: p.Lng, Address: p.Name}
+	q.Dropoff = domain.Place{Lat: d.Lat, Lng: d.Lng, Address: d.Name}
+	q.DistanceKm = 0 // server-computed
+	return ""
 }
 
 func (a *Server) handleFare(w http.ResponseWriter, r *http.Request) {
@@ -29,6 +59,10 @@ func (a *Server) handleFare(w http.ResponseWriter, r *http.Request) {
 	sc, ok := a.service(q.Service)
 	if !ok || !sc.Enabled {
 		writeErr(w, 400, "Layanan tidak tersedia")
+		return
+	}
+	if msg := a.resolveFixedLocked(&q); msg != "" {
+		writeErr(w, 400, msg)
 		return
 	}
 	if !geo.ValidLatLng(q.Pickup.Lat, q.Pickup.Lng) || !geo.ValidLatLng(q.Dropoff.Lat, q.Dropoff.Lng) {
@@ -80,6 +114,10 @@ func (a *Server) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 	sc, ok := a.service(q.Service)
 	if !ok || !sc.Enabled {
 		writeErr(w, 400, "Layanan tidak tersedia")
+		return
+	}
+	if msg := a.resolveFixedLocked(&q.fareReq); msg != "" {
+		writeErr(w, 400, msg)
 		return
 	}
 	if !geo.ValidLatLng(q.Pickup.Lat, q.Pickup.Lng) || !geo.ValidLatLng(q.Dropoff.Lat, q.Dropoff.Lng) {
