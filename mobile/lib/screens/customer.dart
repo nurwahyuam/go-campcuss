@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../api.dart';
 import '../models.dart';
@@ -72,8 +74,10 @@ class BookView extends StatefulWidget {
   State<BookView> createState() => _BookViewState();
 }
 
-class _BookViewState extends State<BookView> {
-  Loc? from, to;
+class _BookViewState extends State<BookView> with WidgetsBindingObserver {
+  Loc? to;
+  LatLng? me; // posisi GPS customer = titik jemput
+  String meAddr = '';
   String payment = 'cash';
   final notes = TextEditingController();
   Map? fare;
@@ -81,29 +85,151 @@ class _BookViewState extends State<BookView> {
   bool busy = false;
   int _req = 0;
 
+  // GPS: posisi HP dipakai langsung sebagai titik jemput
+  GpsState gps = GpsState.checking;
+  String gpsError = '';
+  bool locating = false, askedOnce = false;
+
   AppConfig get cfg => app.config!;
 
-  Future<void> pick(bool isFrom) async {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    detect();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) detect(); // kembali dari pengaturan GPS
+  }
+
+  Future<void> detect() async {
+    if (locating) return;
+    setState(() => locating = true);
+    var st = await gpsStatus();
+    if (st == GpsState.denied && !askedOnce) {
+      askedOnce = true;
+      await Geolocator.requestPermission();
+      st = await gpsStatus();
+    }
+    if (!mounted) return;
+    if (st != GpsState.ok) {
+      setState(() {
+        gps = st;
+        locating = false;
+      });
+      return;
+    }
+    try {
+      final p = await currentPosition();
+      final me0 = LatLng(p.latitude, p.longitude);
+      Loc? best;
+      var bm = double.infinity;
+      for (final l in cfg.locations) {
+        final m = const Distance().as(LengthUnit.Meter, me0, l.point);
+        if (m < bm) {
+          bm = m;
+          best = l;
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        gps = GpsState.ok;
+        locating = false;
+        me = me0;
+        meAddr = best != null && bm <= 1500 ? 'Lokasi saya (dekat ${best.name})' : 'Lokasi saya (GPS)';
+      });
+      estimate();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        gps = GpsState.error;
+        gpsError = errText(e);
+        locating = false;
+      });
+    }
+  }
+
+  Widget gpsBanner() {
+    String msg;
+    String? action;
+    VoidCallback? onAction;
+    switch (gps) {
+      case GpsState.serviceOff:
+        msg = 'GPS kamu mati. Hidupkan GPS (lokasi) dulu agar titik jemput sesuai posisimu dan kamu bisa memesan.';
+        action = 'Hidupkan GPS';
+        onAction = () => Geolocator.openLocationSettings();
+        break;
+      case GpsState.denied:
+        msg = 'Izin lokasi dibutuhkan untuk memesan.';
+        action = 'Izinkan lokasi';
+        onAction = () async {
+          await Geolocator.requestPermission();
+          detect();
+        };
+        break;
+      case GpsState.deniedForever:
+        msg = 'Izin lokasi ditolak permanen. Aktifkan di pengaturan aplikasi agar bisa memesan.';
+        action = 'Buka pengaturan';
+        onAction = () => Geolocator.openAppSettings();
+        break;
+      case GpsState.error:
+        msg = gpsError;
+        action = 'Coba lagi';
+        onAction = detect;
+        break;
+      default:
+        msg = 'Mencari lokasi GPS…';
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Panel(
+        color: gps == GpsState.checking ? const Color(0xFFEAF2EE) : const Color(0xFFFDECEA),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(gps == GpsState.checking ? Icons.gps_not_fixed : Icons.location_off, color: gps == GpsState.checking ? brand : coral),
+            const SizedBox(width: 10),
+            Expanded(child: Text(msg, style: const TextStyle(fontWeight: FontWeight.w600))),
+          ]),
+          if (action != null) ...[
+            const SizedBox(height: 10),
+            FilledButton(style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(44)), onPressed: onAction, child: Text(action)),
+          ],
+        ]),
+      ),
+    );
+  }
+
+  Future<void> pick() async {
     final l = await showModalBottomSheet<Loc>(
       context: context,
       isScrollControlled: true,
-      builder: (c) => _LocPicker(title: isFrom ? 'Pilih titik jemput' : 'Pilih tujuan', exclude: isFrom ? to?.id : from?.id),
+      builder: (c) => const _LocPicker(title: 'Pilih tujuan'),
     );
     if (l == null) return;
-    setState(() => isFrom ? from = l : to = l);
+    setState(() => to = l);
     estimate();
   }
 
+  Map<String, dynamic> get _pickupJson => {'lat': me!.latitude, 'lng': me!.longitude, 'address': meAddr};
+
   Future<void> estimate() async {
     final svc = cfg.ride;
-    if (from == null || to == null || svc == null) return;
+    if (me == null || to == null || svc == null) return;
     final my = ++_req;
     setState(() {
       fare = null;
       fareError = null;
     });
     try {
-      final r = await app.api.post('/fare', {'service': svc.key, 'pickup_id': from!.id, 'dropoff_id': to!.id}) as Map;
+      final r = await app.api.post('/fare', {'service': svc.key, 'pickup': _pickupJson, 'dropoff_id': to!.id}) as Map;
       if (mounted && my == _req) setState(() => fare = r);
     } catch (e) {
       if (mounted && my == _req) setState(() => fareError = errText(e));
@@ -112,15 +238,24 @@ class _BookViewState extends State<BookView> {
 
   Future<void> order() async {
     final svc = cfg.ride!;
+    if (await gpsStatus() != GpsState.ok) {
+      detect();
+      if (mounted) toast(context, 'Hidupkan GPS dan izinkan lokasi dulu untuk memesan', error: true);
+      return;
+    }
     setState(() => busy = true);
     final ok = await guard(context, () async {
-      final r = await app.api.post('/orders', {'service': svc.key, 'pickup_id': from!.id, 'dropoff_id': to!.id, 'payment': payment, 'notes': notes.text.trim()}) as Map;
+      // ambil posisi terbaru tepat sebelum memesan
+      final p = await currentPosition();
+      me = LatLng(p.latitude, p.longitude);
+      final r = await app.api.post('/orders', {'service': svc.key, 'pickup': _pickupJson, 'dropoff_id': to!.id, 'payment': payment, 'notes': notes.text.trim()}) as Map;
       await app.refreshMe();
       widget.onCreated(r['id'].toString());
     });
     if (mounted) setState(() => busy = false);
     if (ok && mounted) {
-      from = to = fare = null;
+      to = null;
+      fare = null;
       notes.clear();
     }
   }
@@ -129,45 +264,30 @@ class _BookViewState extends State<BookView> {
   Widget build(BuildContext context) {
     final u = app.user!;
     final svc = cfg.ride;
-    final ready = from != null && to != null && fare != null && u.hasAvatar && !busy;
+    final ready = me != null && to != null && fare != null && u.hasAvatar && gps == GpsState.ok && !busy;
     return ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
       Text('Halo, ${u.name.split(' ').first}!', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: ink)),
-      const Text('Mau ke mana hari ini? Pilih titik di kampus.', style: TextStyle(color: mute)),
+      const Text('Mau ke mana hari ini? Jemputan dari lokasimu, pilih tujuan di kampus.', style: TextStyle(color: mute)),
       if (svc == null) const Padding(padding: EdgeInsets.only(top: 16), child: Panel(child: Text('Layanan ojek motor sedang tidak tersedia.'))),
       if (!u.hasAvatar)
         const Padding(padding: EdgeInsets.only(top: 14), child: Panel(color: Color(0xFFFFF4DD), child: Row(children: [Icon(Icons.info_outline, color: sun), SizedBox(width: 10), Expanded(child: Text('Unggah foto profil di tab Akun sebelum memesan.'))]))),
+      if (gps != GpsState.ok) gpsBanner(),
       const SizedBox(height: 16),
       Panel(
         padding: const EdgeInsets.all(8),
         child: Column(children: [
-          _PointTile(label: 'Titik jemput', loc: from, color: brand, onTap: () => pick(true)),
-          Row(children: [
-            const SizedBox(width: 22),
-            Container(width: 2, height: 18, color: alpha(ink, .15)),
-            const Spacer(),
-            IconButton(
-              tooltip: 'Tukar',
-              icon: const Icon(Icons.swap_vert),
-              onPressed: () {
-                setState(() {
-                  final t = from;
-                  from = to;
-                  to = t;
-                });
-                estimate();
-              },
-            ),
-          ]),
-          _PointTile(label: 'Tujuan', loc: to, color: coral, onTap: () => pick(false)),
+          _GpsTile(address: me == null ? null : meAddr, busy: locating, onRefresh: locating ? null : detect),
+          const SizedBox(height: 4),
+          _PointTile(label: 'Tujuan', loc: to, color: coral, onTap: pick),
         ]),
       ),
-      if (from != null && to != null) ...[
+      if (me != null && to != null) ...[
         const SizedBox(height: 14),
         CampusMap(
           center: cfg.center,
           height: 190,
-          pins: [Pin(from!.point, brand, Icons.trip_origin), Pin(to!.point, coral, Icons.flag)],
-          line: [from!.point, to!.point],
+          pins: [Pin(me!, brand, Icons.my_location), Pin(to!.point, coral, Icons.flag)],
+          line: [me!, to!.point],
         ),
       ],
       Section('Metode bayar', Row(children: [
@@ -219,6 +339,28 @@ class _PointTile extends StatelessWidget {
             const Icon(Icons.chevron_right, color: mute),
           ]),
         ),
+      );
+}
+
+class _GpsTile extends StatelessWidget {
+  final String? address;
+  final bool busy;
+  final VoidCallback? onRefresh;
+  const _GpsTile({required this.address, required this.busy, required this.onRefresh});
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.all(8),
+        child: Row(children: [
+          Container(width: 52, height: 52, decoration: BoxDecoration(color: alpha(brand, .12), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.my_location, color: brand)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Titik jemput (GPS kamu)', style: TextStyle(color: mute, fontSize: 12)),
+              Text(address ?? (busy ? 'Mencari lokasi…' : 'Lokasi belum ditemukan'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15), maxLines: 2, overflow: TextOverflow.ellipsis),
+            ]),
+          ),
+          IconButton(tooltip: 'Perbarui lokasi', icon: busy ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.5)) : const Icon(Icons.refresh), onPressed: onRefresh),
+        ]),
       );
 }
 

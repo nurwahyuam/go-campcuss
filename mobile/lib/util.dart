@@ -87,6 +87,17 @@ Future<String?> pickImageSheet(BuildContext context, {bool front = false, int ma
   return pickImage(src, front: front, maxSide: maxSide);
 }
 
+enum GpsState { checking, ok, serviceOff, denied, deniedForever, error }
+
+/// Status GPS tanpa memunculkan dialog izin.
+Future<GpsState> gpsStatus() async {
+  if (!await Geolocator.isLocationServiceEnabled()) return GpsState.serviceOff;
+  final p = await Geolocator.checkPermission();
+  if (p == LocationPermission.deniedForever) return GpsState.deniedForever;
+  if (p == LocationPermission.denied) return GpsState.denied;
+  return GpsState.ok;
+}
+
 /// Posisi GPS saat ini, atau ApiError dengan pesan yang bisa ditindaklanjuti.
 Future<Position> currentPosition() async {
   if (!await Geolocator.isLocationServiceEnabled()) {
