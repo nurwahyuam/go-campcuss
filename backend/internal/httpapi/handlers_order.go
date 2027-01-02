@@ -23,7 +23,9 @@ type fareReq struct {
 	DropoffID string `json:"dropoff_id"`
 }
 
-// resolveFixedLocked fills Pickup/Dropoff from campus locations when ids are sent. Needs Mu held.
+// resolveFixedLocked is for the mobile app. dropoff_id must be a campus location (fixed point).
+// The pickup is either another campus location (pickup_id) or the customer's own GPS position
+// (pickup lat/lng, no pickup_id). Needs Mu held.
 func (a *Server) resolveFixedLocked(q *fareReq) string {
 	if q.PickupID == "" && q.DropoffID == "" {
 		return ""
@@ -36,15 +38,29 @@ func (a *Server) resolveFixedLocked(q *fareReq) string {
 		}
 		return nil
 	}
-	p, d := find(q.PickupID), find(q.DropoffID)
-	if p == nil || d == nil {
-		return "Titik jemput/tujuan tidak dikenal"
+	d := find(q.DropoffID)
+	if d == nil {
+		return "Tujuan tidak dikenal"
 	}
-	if p.ID == d.ID {
-		return "Lokasi jemput dan tujuan tidak boleh sama"
-	}
-	q.Pickup = domain.Place{Lat: p.Lat, Lng: p.Lng, Address: p.Name}
 	q.Dropoff = domain.Place{Lat: d.Lat, Lng: d.Lng, Address: d.Name}
+	if q.PickupID != "" {
+		p := find(q.PickupID)
+		if p == nil {
+			return "Titik jemput tidak dikenal"
+		}
+		if p.ID == d.ID {
+			return "Lokasi jemput dan tujuan tidak boleh sama"
+		}
+		q.Pickup = domain.Place{Lat: p.Lat, Lng: p.Lng, Address: p.Name}
+	} else {
+		if !geo.ValidLatLng(q.Pickup.Lat, q.Pickup.Lng) || (q.Pickup.Lat == 0 && q.Pickup.Lng == 0) {
+			return "Lokasi GPS tidak valid"
+		}
+		q.Pickup.Address = strings.TrimSpace(q.Pickup.Address)
+		if q.Pickup.Address == "" {
+			q.Pickup.Address = "Lokasi saya (GPS)"
+		}
+	}
 	q.DistanceKm = 0 // server-computed
 	return ""
 }
